@@ -8,7 +8,7 @@
 **WebComfy Mobile**은 스마트폰 브라우저(**Android Chrome Vulkan** · **iOS Safari 26 Metal**)와 데스크톱 WebGPU에서 ComfyUI 스타일의 이종 멀티스테이지 생성 파이프라인(**SLM → CLIP → 1-Step Diffusion UNet → Tiled VAE / TAESD**)을 **OOM 없이** 실행하기 위한 오픈소스 **WebGPU DAG 메모리 오케스트레이션 프로토타입 및 정량 벤치마크 연구 랩**입니다.
 
 - **웹에서 바로 실행 (GitHub Pages):** <https://hobby-programmer-5000.github.io/web-comfy/>
-- **연구 논문 초고 & 300-DPI 피겨 (`paper/`):** [Markdown 논문 (`paper/webcomfy_paper.md`)](paper/webcomfy_paper.md) · [LaTeX 원고 (`paper/webcomfy_paper.tex`)](paper/webcomfy_paper.tex) · [BibTeX (`paper/references.bib`)](paper/references.bib) · [정량 벤치마크 (`benchmarks/`)](benchmarks/)
+- **연구 논문 & 프리프린트 PDF (`paper/`):** [**Preprint PDF (`paper/webcomfy_paper.pdf`)**](paper/webcomfy_paper.pdf) · [Markdown (`paper/webcomfy_paper.md`)](paper/webcomfy_paper.md) · [LaTeX (`paper/webcomfy_paper.tex`)](paper/webcomfy_paper.tex) · [BibTeX (`paper/references.bib`)](paper/references.bib) · [정량 벤치마크 (`benchmarks/`)](benchmarks/)
 - **실사 모델 원클릭 다운로드 (Hugging Face Hub):** [`shin91/sdxs-512-0.9-webcomfy-q4f16`](https://huggingface.co/shin91/sdxs-512-0.9-webcomfy-q4f16) (`~692 MB`, `CreativeML Open RAIL++-M`, 원본 [`IDKiro/sdxs-512-0.9`](https://huggingface.co/IDKiro/sdxs-512-0.9)) — GitHub Pages에는 가중치를 포함하지 않으며, 웹 UI의 **원클릭 다운로드 버튼**으로 브라우저 OPFS에 1회 캐시해 어느 PC·모바일에서도 로컬 파일 없이 512×512 실사를 생성할 수 있습니다.
 - **로컬 실행:** `npm install && npm run build:pages && npm run serve:docs` → `http://127.0.0.1:4174/`
 
