@@ -17,7 +17,7 @@ const TABS: Array<{ id: TabId; label: string; shortLabel: string; icon: React.Re
 ];
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<TabId>('benchmark');
+  const [activeTab, setActiveTab] = useState<TabId>('dag');
   const [profile, setProfile] = useState<HardwareProfile | null>(null);
 
   const loadProfile = async () => {

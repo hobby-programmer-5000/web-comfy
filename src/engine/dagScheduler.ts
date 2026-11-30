@@ -358,7 +358,7 @@ export async function executeWebComfyDag(
     executionNote?: string;
   };
 
-  type EpTier = 'webgpu-ort-native' | 'webgpu-safe' | 'wasm';
+  type EpTier = 'webgpu-ort-native' | 'webgpu-no-f16' | 'wasm';
 
   const runDiffusionStageWithFreshWorkerRecovery = async (
     nodeIndex: 1 | 2 | 3,
@@ -366,7 +366,7 @@ export async function executeWebComfyDag(
     hasRealOpfsModel: boolean,
     makePayload: (epTier: EpTier) => { payload: Record<string, unknown>; transfer: Transferable[] },
   ): Promise<DiffusionStageResult> => {
-    const tiers: EpTier[] = hasRealOpfsModel ? ['webgpu-ort-native', 'webgpu-safe', 'wasm'] : ['webgpu-ort-native'];
+    const tiers: EpTier[] = hasRealOpfsModel ? ['webgpu-ort-native', 'webgpu-no-f16', 'wasm'] : ['webgpu-ort-native'];
     let lastErr: unknown = null;
 
     for (let i = 0; i < tiers.length; i++) {
@@ -375,10 +375,10 @@ export async function executeWebComfyDag(
       const worker = useFreshWorker ? createStageWorker() : persistentWorker!;
       try {
         if (i === 1) {
-          nodes[nodeIndex].detail = `${stageLabel}: WebGPU device lost — new Worker safe WebGPU FP32...`;
+          nodes[nodeIndex].detail = `${stageLabel}: 수치 왜곡/GPU 오류 감지 → 새 Worker WebGPU FP32(no-f16) 재시도...`;
           emit();
         } else if (i === 2) {
-          nodes[nodeIndex].detail = `${stageLabel}: WebGPU unavailable on GPU — new Worker WASM recovery...`;
+          nodes[nodeIndex].detail = `${stageLabel}: 모바일 WebGPU 수치 오류 우회 → 새 Worker WASM 정밀 복구 중...`;
           emit();
         }
         const { payload, transfer } = makePayload(epTier);
@@ -393,7 +393,7 @@ export async function executeWebComfyDag(
         return res;
       } catch (err) {
         lastErr = err;
-        // Always terminate the worker that suffered GPU device loss so dead WebGpuContext & 432MB WASM heap are freed
+        // Always terminate the worker that suffered GPU device loss or numerical corruption so dead WebGpuContext & WASM heap are freed
         if (useFreshWorker) {
           worker.terminate();
         } else if (persistentWorker) {
@@ -404,7 +404,7 @@ export async function executeWebComfyDag(
         const isRecoverableGpuErr =
           hasRealOpfsModel &&
           i < tiers.length - 1 &&
-          /OrtRun|MapAsyncStatus|mapAsync|device|webgpu|Instance reference|VK_ERROR|shader|createBuffer/i.test(errText);
+          /NUMERICAL_CORRUPTION|OrtRun|MapAsyncStatus|mapAsync|device|webgpu|Instance reference|VK_ERROR|shader|createBuffer/i.test(errText);
         if (!isRecoverableGpuErr) {
           throw err;
         }

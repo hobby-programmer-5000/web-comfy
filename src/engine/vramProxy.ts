@@ -225,11 +225,40 @@ export function instrumentGpuDevice(device: GPUDevice, ledger: VramLedger): GPUD
  */
 let globalWebGpuPatched = false;
 const trackedWorkerDevices = new Set<GPUDevice>();
+let strippedAdapterFeatures = new Set<string>();
+
+/**
+ * Configures optional WebGPU features (e.g. 'subgroups', 'shader-f16') to strip from
+ * GPUAdapter.prototype.requestDevice() inside this Worker so onnxruntime-web keeps its own
+ * native emdawnwebgpu wgpu::Instance lifecycle while avoiding buggy mobile GPU shader paths
+ * (such as Qualcomm Adreno-7xx subgroup / f16 MatMulNBits silent numerical corruption).
+ */
+export function setWorkerGpuFeatureStripList(features: string[]): void {
+  strippedAdapterFeatures = new Set(features);
+}
 
 export function installGlobalWebGpuVramInterceptor(ledger: VramLedger): void {
   if (globalWebGpuPatched) return;
   if (typeof GPUDevice === 'undefined' || typeof GPUBuffer === 'undefined') return;
   globalWebGpuPatched = true;
+
+  if (typeof GPUAdapter !== 'undefined' && GPUAdapter.prototype.requestDevice) {
+    const origRequestDevice = GPUAdapter.prototype.requestDevice;
+    GPUAdapter.prototype.requestDevice = function patchedRequestDevice(
+      descriptor?: GPUDeviceDescriptor,
+    ): Promise<GPUDevice> {
+      if (strippedAdapterFeatures.size === 0 || !descriptor?.requiredFeatures) {
+        return origRequestDevice.call(this, descriptor);
+      }
+      const filtered = Array.from(descriptor.requiredFeatures).filter(
+        (feat) => !strippedAdapterFeatures.has(String(feat)),
+      );
+      return origRequestDevice.call(this, {
+        ...descriptor,
+        requiredFeatures: filtered,
+      });
+    };
+  }
 
   const origDevCreateBuffer = GPUDevice.prototype.createBuffer;
   const origDevCreateTexture = GPUDevice.prototype.createTexture;

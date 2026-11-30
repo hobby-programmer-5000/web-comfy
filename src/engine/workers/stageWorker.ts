@@ -6,8 +6,14 @@ import {
   destroyAllTrackedWorkerGpuDevices,
   installGlobalWebGpuVramInterceptor,
   readJsHeapMB,
+  setWorkerGpuFeatureStripList,
   type VramLedger,
 } from '../vramProxy';
+import {
+  checkClipEmbeddingSanity,
+  checkDenoisedLatentSanity,
+  checkVaeRgbSanity,
+} from '../tensorSanity';
 import { readOpfsFileInWorker, writeOpfsFileInWorker } from '../opfsStore';
 import { generateSyntheticExternalOnnxStage, generateTinyAnchorOnnx } from '../syntheticOnnx';
 import {
@@ -476,7 +482,7 @@ async function runDiffusionPipelineStage(msg: {
   embeddingBuffer?: ArrayBuffer;
   opfsOnnxFile?: string;
   opfsExternalFiles?: string[];
-  epTier?: 'webgpu-ort-native' | 'webgpu-safe' | 'wasm';
+  epTier?: 'webgpu-ort-native' | 'webgpu-no-f16' | 'wasm';
 }): Promise<{
   stage: string;
   usedRealModel: boolean;
@@ -495,7 +501,7 @@ async function runDiffusionPipelineStage(msg: {
   const relMs = () => Math.max(0, performance.timeOrigin + performance.now() - msg.runOriginMs);
   const timeline: VramTelemetrySample[] = [];
   const hasWebGpu = typeof navigator !== 'undefined' && 'gpu' in navigator && Boolean(navigator.gpu);
-  const activeTier: 'webgpu-ort-native' | 'webgpu-safe' | 'wasm' =
+  const activeTier: 'webgpu-ort-native' | 'webgpu-no-f16' | 'wasm' =
     msg.epTier || (hasWebGpu ? 'webgpu-ort-native' : 'wasm');
 
   const latentH = Math.max(16, Math.floor(msg.resolution / 8));
@@ -525,14 +531,16 @@ async function runDiffusionPipelineStage(msg: {
   };
 
   const openOpfsSession = async (stageLabel: string): Promise<{ sess: ort.InferenceSession; executionNote: string }> => {
-    if (activeTier === 'webgpu-safe') {
-      await ensureInstrumentedGpuDevice(true, 'safe-no-features');
-    } else if (activeTier === 'webgpu-ort-native') {
-      // Let onnxruntime-web's emdawnwebgpu own its native wgpu::Instance + GPUDevice lifecycle!
-      // Injecting an external JS GPUDevice via ort.env.webgpu.device can trigger
-      // "MapAsyncStatus value: 4: A valid external Instance reference no longer exists" on Android Adreno.
-      // Our prototype-level GPUDevice interceptor still records 100% of VRAM and destroys it on teardown.
+    // Keep ORT's native emdawnwebgpu wgpu::Instance ownership (prevents MapAsyncStatus=4 on Android)
+    // while stripping Adreno-buggy optional features at GPUAdapter.prototype.requestDevice.
+    if (activeTier === 'webgpu-no-f16') {
+      setWorkerGpuFeatureStripList(['subgroups', 'shader-f16']);
       ort.env.webgpu.powerPreference = 'high-performance';
+    } else if (activeTier === 'webgpu-ort-native') {
+      setWorkerGpuFeatureStripList(IS_ANDROID_WORKER ? ['subgroups'] : []);
+      ort.env.webgpu.powerPreference = 'high-performance';
+    } else {
+      setWorkerGpuFeatureStripList([]);
     }
 
     const onnxRes = await readOpfsFileInWorker(msg.opfsOnnxFile!);
@@ -543,12 +551,7 @@ async function runDiffusionPipelineStage(msg: {
     }
     timeline.push(state.ledger.makeSample(relMs(), msg.stage, 'opfs-read', readJsHeapMB()));
 
-    const executionProviders =
-      activeTier === 'wasm' || !hasWebGpu
-        ? ['wasm']
-        : activeTier === 'webgpu-safe' && state.backend !== 'webgpu'
-          ? ['wasm']
-          : ['webgpu', 'wasm'];
+    const executionProviders = activeTier === 'wasm' || !hasWebGpu ? ['wasm'] : ['webgpu', 'wasm'];
 
     const sess = await ort.InferenceSession.create(onnxRes.data, {
       executionProviders,
@@ -564,9 +567,11 @@ async function runDiffusionPipelineStage(msg: {
         ? activeTier === 'wasm'
           ? 'WASM recovery'
           : 'WASM'
-        : activeTier === 'webgpu-safe'
-          ? 'WebGPU safe FP32'
-          : 'WebGPU native';
+        : activeTier === 'webgpu-no-f16'
+          ? 'WebGPU FP32 (no-f16)'
+          : IS_ANDROID_WORKER
+            ? 'WebGPU (no-subgroups)'
+            : 'WebGPU native';
     self.postMessage({
       type: 'PROGRESS',
       stageId: msg.stage,
@@ -613,7 +618,12 @@ async function runDiffusionPipelineStage(msg: {
         const outMap = await realSess.run({ [inputName]: inputTensor });
         const firstOut = outMap[realSess.outputNames[0]] as ort.Tensor;
         try {
-          return await onnxTensorToFloat32(firstOut);
+          const emb = await onnxTensorToFloat32(firstOut);
+          const sanity = checkClipEmbeddingSanity(emb);
+          if (!sanity.ok) {
+            throw new Error(sanity.reason);
+          }
+          return emb;
         } finally {
           firstOut.dispose();
         }
@@ -707,6 +717,10 @@ async function runDiffusionPipelineStage(msg: {
               tTensor.dispose();
             }
           }
+          const sanity = checkDenoisedLatentSanity(sample);
+          if (!sanity.ok) {
+            throw new Error(sanity.reason);
+          }
           return sample;
         } finally {
           embTensor.dispose();
@@ -798,6 +812,10 @@ async function runDiffusionPipelineStage(msg: {
       tiles.length > 1
         ? blendDecodedRgbTiles(decodedTiles, msg.resolution, msg.resolution, 8, msg.tileOverlap)
         : decodedTiles[0].rgbData;
+    const vaeSanity = checkVaeRgbSanity(fullRgb);
+    if (!vaeSanity.ok) {
+      throw new Error(vaeSanity.reason);
+    }
     // Exported TinyVaeDecodeWrapper / FullVaeWrapper both emit standard [-1, 1] RGB tensors
     return rgbTensorToRgba(fullRgb, msg.resolution, msg.resolution, 'minus1-to-1');
   });
