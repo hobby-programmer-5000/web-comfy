@@ -20,7 +20,8 @@ import type {
   VaeDecodeMode,
   VramTelemetrySample,
 } from '../types/webcomfy';
-import { clearDagArtifactCache, executeWebComfyDag } from '../engine/dagScheduler';
+import { clearDagArtifactCache, executeWebComfyDag, matchOpfsStageFiles } from '../engine/dagScheduler';
+import { listOpfsFiles } from '../engine/opfsStore';
 import { VramTimelineChart } from './VramTimelineChart';
 
 const VERIFIED_SLM_MODELS = [
@@ -113,10 +114,40 @@ export const DagStudioTab: React.FC<DagStudioTabProps> = ({ profile }) => {
 
   const [running, setRunning] = useState(false);
   const [seedText, setSeedText] = useState('42');
+  const [opfsStatus, setOpfsStatus] = useState<{
+    checked: boolean;
+    hasClip: boolean;
+    hasUnet: boolean;
+    hasVae: boolean;
+    hasTokenizer: boolean;
+  }>({ checked: false, hasClip: false, hasUnet: false, hasVae: false, hasTokenizer: false });
   const [nodes, setNodes] = useState<DagNodeStatus[]>([]);
   const [timeline, setTimeline] = useState<VramTelemetrySample[]>([]);
   const [summary, setSummary] = useState<DagRunSummary | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const refreshOpfs = async () => {
+      const files = await listOpfsFiles();
+      if (!active) return;
+      const names = files.map((f) => f.name);
+      const clip = matchOpfsStageFiles(names, 'clip');
+      const unet = matchOpfsStageFiles(names, 'unet');
+      const vae = matchOpfsStageFiles(names, 'taesd').onnx ? matchOpfsStageFiles(names, 'taesd') : matchOpfsStageFiles(names, 'full_vae');
+      setOpfsStatus({
+        checked: true,
+        hasClip: Boolean(clip.onnx && clip.externals.length > 0),
+        hasUnet: Boolean(unet.onnx && unet.externals.length > 0),
+        hasVae: Boolean(vae.onnx),
+        hasTokenizer: names.includes('clip_tokenizer.json'),
+      });
+    };
+    void refreshOpfs();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const applySeed = (nextSeed: number) => {
     const safeSeed = Math.max(0, Math.min(2147483647, Math.trunc(nextSeed)));
@@ -196,6 +227,32 @@ export const DagStudioTab: React.FC<DagStudioTabProps> = ({ profile }) => {
             </span>
           </div>
         </div>
+
+        {/* OPFS Real Model Readiness Banner */}
+        {opfsStatus.checked && (
+          <div
+            className={`mb-3 rounded-xl border px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2 ${
+              opfsStatus.hasClip && opfsStatus.hasUnet && opfsStatus.hasVae
+                ? 'bg-emerald-950/35 border-emerald-500/40 text-emerald-200'
+                : 'bg-amber-950/35 border-amber-500/40 text-amber-200'
+            }`}
+          >
+            {opfsStatus.hasClip && opfsStatus.hasUnet && opfsStatus.hasVae ? (
+              <span>
+                <strong>실사 모델 OPFS 준비 완료:</strong> CLIP · UNet · VAE{opfsStatus.hasTokenizer ? ' · Tokenizer' : ''} 적재됨 — 바로 512×512 실사 생성이 실행됩니다.
+              </span>
+            ) : (
+              <span>
+                <strong>현재 주소 OPFS에 실사 가중치 미적재 (모자이크 프록시 모드):</strong>{' '}
+                실사 이미지를 생성하려면 <strong>기기 · OPFS</strong> 탭에서 6개 파일(<code>clip_*</code>, <code>unet_*</code>, <code>taesd_decoder.onnx</code>)을 먼저 적재하세요.
+                {' '}
+                <span className="mono-num text-[11px] opacity-80">
+                  [CLIP:{opfsStatus.hasClip ? 'OK' : '없음'} · UNet:{opfsStatus.hasUnet ? 'OK' : '없음'} · VAE:{opfsStatus.hasVae ? 'OK' : '없음'}]
+                </span>
+              </span>
+            )}
+          </div>
+        )}
 
         {/* Responsive Horizontal/Vertical Node Graph */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3 relative">

@@ -345,6 +345,75 @@ export async function executeWebComfyDag(
   let tileCount = 1;
   let imageDataUrl: string | null = null;
 
+  type DiffusionStageResult = {
+    usedRealModel: boolean;
+    elapsedMs: number;
+    peakGpuMB: number;
+    afterTeardownGpuMB: number;
+    tileCount?: number;
+    timeline: VramTelemetrySample[];
+    outputBuffer: ArrayBuffer;
+    outputWidth?: number;
+    outputHeight?: number;
+    executionNote?: string;
+  };
+
+  type EpTier = 'webgpu-ort-native' | 'webgpu-safe' | 'wasm';
+
+  const runDiffusionStageWithFreshWorkerRecovery = async (
+    nodeIndex: 1 | 2 | 3,
+    stageLabel: string,
+    hasRealOpfsModel: boolean,
+    makePayload: (epTier: EpTier) => { payload: Record<string, unknown>; transfer: Transferable[] },
+  ): Promise<DiffusionStageResult> => {
+    const tiers: EpTier[] = hasRealOpfsModel ? ['webgpu-ort-native', 'webgpu-safe', 'wasm'] : ['webgpu-ort-native'];
+    let lastErr: unknown = null;
+
+    for (let i = 0; i < tiers.length; i++) {
+      const epTier = tiers[i];
+      const useFreshWorker = config.policy === 'C' || i > 0;
+      const worker = useFreshWorker ? createStageWorker() : persistentWorker!;
+      try {
+        if (i === 1) {
+          nodes[nodeIndex].detail = `${stageLabel}: WebGPU device lost — new Worker safe WebGPU FP32...`;
+          emit();
+        } else if (i === 2) {
+          nodes[nodeIndex].detail = `${stageLabel}: WebGPU unavailable on GPU — new Worker WASM recovery...`;
+          emit();
+        }
+        const { payload, transfer } = makePayload(epTier);
+        const res = await callWorker<DiffusionStageResult>(worker, payload, transfer, (detail) => {
+          nodes[nodeIndex].detail = detail;
+          emit();
+        });
+        if (useFreshWorker) {
+          worker.terminate();
+          await sleep(config.cooldownMs);
+        }
+        return res;
+      } catch (err) {
+        lastErr = err;
+        // Always terminate the worker that suffered GPU device loss so dead WebGpuContext & 432MB WASM heap are freed
+        if (useFreshWorker) {
+          worker.terminate();
+        } else if (persistentWorker) {
+          persistentWorker.terminate();
+          persistentWorker = createStageWorker();
+        }
+        const errText = err instanceof Error ? err.message : String(err);
+        const isRecoverableGpuErr =
+          hasRealOpfsModel &&
+          i < tiers.length - 1 &&
+          /OrtRun|MapAsyncStatus|mapAsync|device|webgpu|Instance reference|VK_ERROR|shader|createBuffer/i.test(errText);
+        if (!isRecoverableGpuErr) {
+          throw err;
+        }
+        await sleep(Math.max(config.cooldownMs, 120));
+      }
+    }
+    throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
+  };
+
   try {
     // --- Stage 1: SLM Prompt Director ---
     if (!config.enableSlmDirector) {
@@ -421,18 +490,8 @@ export async function executeWebComfyDag(
       nodes[1].detail = 'Encoding 77-token prompt...';
       emit();
       const match = matchOpfsStageFiles(opfsNames, 'clip');
-      const worker = config.policy === 'C' ? createStageWorker() : persistentWorker!;
-      const res = await callWorker<{
-        usedRealModel: boolean;
-        elapsedMs: number;
-        peakGpuMB: number;
-        afterTeardownGpuMB: number;
-        timeline: VramTelemetrySample[];
-        outputBuffer: ArrayBuffer;
-        executionNote?: string;
-      }>(
-        worker,
-        {
+      const res = await runDiffusionStageWithFreshWorkerRecovery(1, 'CLIP', Boolean(match.onnx), (epTier) => ({
+        payload: {
           type: 'RUN_DIFFUSION_STAGE',
           baseUrl,
           stage: 'clip_encode',
@@ -447,22 +506,15 @@ export async function executeWebComfyDag(
           runOriginMs,
           opfsOnnxFile: match.onnx,
           opfsExternalFiles: match.externals,
+          epTier,
         },
-        [],
-        (detail) => {
-          nodes[1].detail = detail;
-          emit();
-        },
-      );
+        transfer: [],
+      }));
       if (res.usedRealModel) realDiffusionCount += 1;
       if (res.executionNote) stageExecNotes.push(`CLIP: ${res.executionNote}`);
       embeddingBuf = res.outputBuffer;
       dagCache.clip = { key: keys.clip_encode, embedding: embeddingBuf.slice(0), usedRealModel: res.usedRealModel };
       timeline.push(...res.timeline);
-      if (config.policy === 'C') {
-        worker.terminate();
-        await sleep(config.cooldownMs);
-      }
       nodes[1].state = 'done';
       nodes[1].elapsedMs = res.elapsedMs;
       nodes[1].peakGpuMB = res.peakGpuMB;
@@ -486,50 +538,35 @@ export async function executeWebComfyDag(
       nodes[2].detail = `Denoising ${config.steps}-step latent...`;
       emit();
       const match = matchOpfsStageFiles(opfsNames, 'unet');
-      const worker = config.policy === 'C' ? createStageWorker() : persistentWorker!;
-      const sendEmb = embeddingBuf.slice(0);
-      const res = await callWorker<{
-        usedRealModel: boolean;
-        elapsedMs: number;
-        peakGpuMB: number;
-        afterTeardownGpuMB: number;
-        timeline: VramTelemetrySample[];
-        outputBuffer: ArrayBuffer;
-        executionNote?: string;
-      }>(
-        worker,
-        {
-          type: 'RUN_DIFFUSION_STAGE',
-          baseUrl,
-          stage: 'ksampler_denoiser',
-          policy: config.policy,
-          prompt: expandedPrompt,
-          seed: config.seed,
-          steps: config.steps,
-          resolution: config.resolution,
-          vaeMode: config.vaeMode,
-          tileSize: config.tileSize,
-          tileOverlap: config.tileOverlap,
-          runOriginMs,
-          embeddingBuffer: sendEmb,
-          opfsOnnxFile: match.onnx,
-          opfsExternalFiles: match.externals,
-        },
-        [sendEmb],
-        (detail) => {
-          nodes[2].detail = detail;
-          emit();
-        },
-      );
+      const res = await runDiffusionStageWithFreshWorkerRecovery(2, 'UNet', Boolean(match.onnx), (epTier) => {
+        const sendEmb = embeddingBuf.slice(0);
+        return {
+          payload: {
+            type: 'RUN_DIFFUSION_STAGE',
+            baseUrl,
+            stage: 'ksampler_denoiser',
+            policy: config.policy,
+            prompt: expandedPrompt,
+            seed: config.seed,
+            steps: config.steps,
+            resolution: config.resolution,
+            vaeMode: config.vaeMode,
+            tileSize: config.tileSize,
+            tileOverlap: config.tileOverlap,
+            runOriginMs,
+            embeddingBuffer: sendEmb,
+            opfsOnnxFile: match.onnx,
+            opfsExternalFiles: match.externals,
+            epTier,
+          },
+          transfer: [sendEmb],
+        };
+      });
       if (res.usedRealModel) realDiffusionCount += 1;
       if (res.executionNote) stageExecNotes.push(`UNet: ${res.executionNote}`);
       latentBuf = res.outputBuffer;
       dagCache.unet = { key: keys.ksampler_denoiser, latent: latentBuf.slice(0), usedRealModel: res.usedRealModel };
       timeline.push(...res.timeline);
-      if (config.policy === 'C') {
-        worker.terminate();
-        await sleep(config.cooldownMs);
-      }
       nodes[2].state = 'done';
       nodes[2].elapsedMs = res.elapsedMs;
       nodes[2].peakGpuMB = res.peakGpuMB;
@@ -551,52 +588,34 @@ export async function executeWebComfyDag(
         : matchOpfsStageFiles(opfsNames, 'full_vae').onnx
           ? matchOpfsStageFiles(opfsNames, 'full_vae')
           : matchOpfsStageFiles(opfsNames, 'taesd');
-    const worker = config.policy === 'C' ? createStageWorker() : persistentWorker!;
-    const sendLatent = latentBuf.slice(0);
-    const vaeRes = await callWorker<{
-      usedRealModel: boolean;
-      elapsedMs: number;
-      peakGpuMB: number;
-      afterTeardownGpuMB: number;
-      tileCount: number;
-      timeline: VramTelemetrySample[];
-      outputBuffer: ArrayBuffer;
-      outputWidth?: number;
-      outputHeight?: number;
-      executionNote?: string;
-    }>(
-      worker,
-      {
-        type: 'RUN_DIFFUSION_STAGE',
-        baseUrl,
-        stage: 'vae_decode',
-        policy: config.policy,
-        prompt: expandedPrompt,
-        seed: config.seed,
-        steps: config.steps,
-        resolution: config.resolution,
-        vaeMode: config.vaeMode,
-        tileSize: config.tileSize,
-        tileOverlap: config.tileOverlap,
-        runOriginMs,
-        latentBuffer: sendLatent,
-        opfsOnnxFile: vaeMatch.onnx,
-        opfsExternalFiles: vaeMatch.externals,
-      },
-      [sendLatent],
-      (detail) => {
-        nodes[3].detail = detail;
-        emit();
-      },
-    );
+    const vaeRes = await runDiffusionStageWithFreshWorkerRecovery(3, 'VAE', Boolean(vaeMatch.onnx), (epTier) => {
+      const sendLatent = latentBuf.slice(0);
+      return {
+        payload: {
+          type: 'RUN_DIFFUSION_STAGE',
+          baseUrl,
+          stage: 'vae_decode',
+          policy: config.policy,
+          prompt: expandedPrompt,
+          seed: config.seed,
+          steps: config.steps,
+          resolution: config.resolution,
+          vaeMode: config.vaeMode,
+          tileSize: config.tileSize,
+          tileOverlap: config.tileOverlap,
+          runOriginMs,
+          latentBuffer: sendLatent,
+          opfsOnnxFile: vaeMatch.onnx,
+          opfsExternalFiles: vaeMatch.externals,
+          epTier,
+        },
+        transfer: [sendLatent],
+      };
+    });
     if (vaeRes.usedRealModel) realDiffusionCount += 1;
     if (vaeRes.executionNote) stageExecNotes.push(`VAE: ${vaeRes.executionNote}`);
-    tileCount = vaeRes.tileCount;
+    tileCount = vaeRes.tileCount || 1;
     timeline.push(...vaeRes.timeline);
-    if (config.policy === 'C') {
-      worker.terminate();
-      await sleep(config.cooldownMs);
-    }
 
     const w = vaeRes.outputWidth || config.resolution;
     const h = vaeRes.outputHeight || config.resolution;
