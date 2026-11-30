@@ -1,6 +1,7 @@
 # WebComfy Mobile — 모바일 브라우저 WebGPU DAG 메모리 오케스트레이터 & SLM/Diffusion 최적화 랩
 
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24689120.svg)](https://doi.org/10.5281/zenodo.24689120)
+[![Preprint DOI](https://img.shields.io/badge/Preprint%20DOI-10.5281%2Fzenodo.24690055-6366f1?style=flat-square)](https://doi.org/10.5281/zenodo.24690055)
+[![Software DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24689120.svg)](https://doi.org/10.5281/zenodo.24689120)
 [![Live Demo](https://img.shields.io/badge/GitHub%20Pages-Live%20Demo-10b981?style=flat-square)](https://hobby-programmer-5000.github.io/web-comfy/)
 [![Code License](https://img.shields.io/badge/Code-Apache%202.0-3b82f6?style=flat-square)](LICENSE)
 [![Third-Party Models](https://img.shields.io/badge/Models-Open%20RAIL%2B%2B%20%2F%20Gemma%20%2F%20MIT-f59e0b?style=flat-square)](THIRD_PARTY_LICENSES.md)
@@ -143,19 +144,19 @@ npm run serve:docs   # docs/ 및 /local-models/ 로컬 미리보기 (http://127.
 ## 인용 (Citation)
 
 ```bibtex
-@software{hobbyprogrammer5000_2026_webcomfy,
+@misc{hobbyprogrammer5000_2026_webcomfy_preprint,
   author       = {hobby-programmer-5000},
   title        = {{WebComfy Mobile: Zero-Leak Ephemeral-Worker Orchestration and Self-Healing Numerical Guards for In-Browser Mobile Diffusion DAGs}},
   month        = nov,
   year         = 2026,
   publisher    = {Zenodo},
-  version      = {v1.0.1},
-  doi          = {10.5281/zenodo.24689120},
-  url          = {https://doi.org/10.5281/zenodo.24689120}
+  doi          = {10.5281/zenodo.24690055},
+  url          = {https://doi.org/10.5281/zenodo.24690055}
 }
 ```
 
-- **Zenodo 영구 Concept DOI (항상 최신 릴리즈 연결):** [`10.5281/zenodo.24689120`](https://doi.org/10.5281/zenodo.24689120) (`v1.0.0` 아카이브 DOI: [`10.5281/zenodo.24689121`](https://doi.org/10.5281/zenodo.24689121))
+- **논문 프리프린트 DOI (Zenodo Preprint · CC BY 4.0):** [`10.5281/zenodo.24690055`](https://doi.org/10.5281/zenodo.24690055) (`v1`: [`10.5281/zenodo.24690056`](https://doi.org/10.5281/zenodo.24690056))
+- **소프트웨어 아카이브 DOI (Zenodo Software · Apache-2.0):** [`10.5281/zenodo.24689120`](https://doi.org/10.5281/zenodo.24689120) (`v1.0.0`: [`10.5281/zenodo.24689121`](https://doi.org/10.5281/zenodo.24689121))
 
 ---
 

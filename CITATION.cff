@@ -29,12 +29,12 @@ identifiers:
     value: "10.5281/zenodo.24689121"
     description: "Zenodo archival DOI for v1.0.0"
 preferred-citation:
-  type: report
+  type: article
   title: "WebComfy Mobile: Zero-Leak Ephemeral-Worker Orchestration and Self-Healing Numerical Guards for In-Browser Mobile Diffusion DAGs"
   authors:
     - name: "hobby-programmer-5000"
       website: "https://github.com/hobby-programmer-5000"
   year: 2026
   month: 11
-  doi: "10.5281/zenodo.24689120"
-  url: "https://doi.org/10.5281/zenodo.24689120"
+  doi: "10.5281/zenodo.24690055"
+  url: "https://doi.org/10.5281/zenodo.24690055"
