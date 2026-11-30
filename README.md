@@ -7,6 +7,7 @@
 **WebComfy Mobile**은 스마트폰 브라우저(**Android Chrome Vulkan** · **iOS Safari 26 Metal**)와 데스크톱 WebGPU에서 ComfyUI 스타일의 이종 멀티스테이지 생성 파이프라인(**SLM → CLIP → 1-Step Diffusion UNet → Tiled VAE / TAESD**)을 **OOM 없이** 실행하기 위한 오픈소스 **WebGPU DAG 메모리 오케스트레이션 프로토타입 및 정량 벤치마크 연구 랩**입니다.
 
 - **웹에서 바로 실행 (GitHub Pages):** <https://hobby-programmer-5000.github.io/web-comfy/>
+- **연구 논문 초고 & 300-DPI 피겨 (`paper/`):** [Markdown 논문 (`paper/webcomfy_paper.md`)](paper/webcomfy_paper.md) · [LaTeX 원고 (`paper/webcomfy_paper.tex`)](paper/webcomfy_paper.tex) · [BibTeX (`paper/references.bib`)](paper/references.bib) · [정량 벤치마크 (`benchmarks/`)](benchmarks/)
 - **실사 모델 원클릭 다운로드 (Hugging Face Hub):** [`shin91/sdxs-512-0.9-webcomfy-q4f16`](https://huggingface.co/shin91/sdxs-512-0.9-webcomfy-q4f16) (`~692 MB`, `CreativeML Open RAIL++-M`, 원본 [`IDKiro/sdxs-512-0.9`](https://huggingface.co/IDKiro/sdxs-512-0.9)) — GitHub Pages에는 가중치를 포함하지 않으며, 웹 UI의 **원클릭 다운로드 버튼**으로 브라우저 OPFS에 1회 캐시해 어느 PC·모바일에서도 로컬 파일 없이 512×512 실사를 생성할 수 있습니다.
 - **로컬 실행:** `npm install && npm run build:pages && npm run serve:docs` → `http://127.0.0.1:4174/`
 
@@ -79,6 +80,11 @@
   - **Android Chrome 156 (`Adreno-7xx`) 512×512 실사 생성 최종 실측 (GitHub Pages 원클릭 HF 다운로드, 설치 0):** **`Total 28,730.2 ms · Peak GPU 167.37 MB · Residual 0.00 MB · 9 tile(s)`** — 데스크톱 RTX 2070과 동일한 네온 서울 골목 512×512 실사 이미지 온디바이스 생성 검증 완료!
 - **실기기 핵심 발견 ③ — 구형 iOS Safari WebKit Jetsam 경계:** iOS에서는 모든 브라우저가 WebKit 엔진과 엄격한 `WebContent` 프로세스 Jetsam 상한(구형 3–6 GB 기기 ~600–1200 MB)을 공유하므로, `28.75 MB asyncify.wasm` 컴파일 + `432 MB` UNet 외부 가중치 로딩 시 Safari 탭이 OS에 의해 강제 종료됩니다(8 GB+ 최신 iPhone Pro 또는 iOS Safari WebGPU 메모리 한계 상향 필요).
 
+- **정량 화질·가드레일 검증 (`benchmarks/eval_image_fidelity.py`, `benchmarks/eval_slm_guard.mjs`):**
+  - **9-타일 코사인 페더링 VAE vs 비타일 TAESD (4개 512×512 프리셋 평균):** Peak VRAM **`-72.4%`** (`607.06 → 167.37 MiB`), 디코드 속도 **`1.45×`** 향상에도 **PSNR `36.06 dB`**, **SSIM `0.9883`**, **MAE `1.683/255` (`0.66%`)**, 타일 경계 그라디언트 비율 증가량 **`Δ = +0.0123`** (`1.0438` vs `1.0315`)로 육안 이음새 없는 품질 보존을 입증([`paper_quantitative_metrics.json`](benchmarks/paper_quantitative_metrics.json)).
+  - **프롬프트 불변 `CLIP BOS[:16]` 코사인 가드 (`τ = 0.90`):** 정상 30개 프롬프트 **`FPR = 0.0%`** (최소/평균 코사인 `1.0000`), `LayerNorm` 위장 오염 1,000샘플 **`TPR = 100.0%`** (최대 `0.6767`, 안전 마진 `+0.2233`).
+  - **3종 4-bit Instruct SLM × 12프롬프트 = 36회 RLAIF 가드레일 벤치마크:** `SmolLM2-135M` (`54 MiB`, 서사 드리프트 하한선 확인), **`SmolLM2-360M` (`90 MiB`, 모바일 기본 권장)**, **`Gemma 3 270M IT` (`320 MiB`, 데스크톱 기본 권장)** 전 구간 원시 아티팩트 `0/36`, 핵심 피사체 보존율 `100%`([`paper_slm_guard_eval.json`](benchmarks/paper_slm_guard_eval.json)).
+
 ---
 
 ## 모델 변환 (로컬 또는 Google Colab)
@@ -101,7 +107,7 @@ uv pip install --python .venv-export/Scripts/python.exe diffusers transformers a
 
 ```bash
 npm install
-npm test             # Vitest 단위 테스트 (5개 스위트 / 17개 테스트)
+npm test             # Vitest 단위 테스트 (6개 스위트 / 20개 테스트)
 npm run dev          # 개발 서버 (http://localhost:5174)
 npm run build:pages  # docs/ GitHub Pages 정적 배포 번들 갱신
 npm run serve:docs   # docs/ 및 /local-models/ 로컬 미리보기 (http://127.0.0.1:4174)
@@ -124,8 +130,11 @@ npm run serve:docs   # docs/ 및 /local-models/ 로컬 미리보기 (http://127.
 - Ruan et al. (2024). *WebLLM: A High-Performance In-Browser LLM Inference Engine* (`arXiv:2412.15803`).
 - Levine et al. (2026). *Llamas on the Web (LlamaWeb): Memory-Efficient, Performance-Portable, and Multi-Precision LLM Inference with WebGPU* (`arXiv:2605.20706`).
 - Song et al. (2024). *SDXS: Real-Time One-Step Latent Diffusion Models with Image Conditions* (`arXiv:2403.16627`).
-- Yang et al. (ICLR 2025 Spotlight). *SVDQuant: Absorbing Outliers by Low-Rank Components for 4-Bit Diffusion Models*.
-- Zhao et al. (ECCV 2024). *MixDQ: Memory-Efficient Few-Step Text-to-Image Diffusion Models with Metric-Decoupled Mixed Precision Quantization*.
+- Li et al. (ICLR 2025). *SVDQuant: Absorbing Outliers by Low-Rank Components for 4-Bit Diffusion Models* (`arXiv:2411.05007`).
+- Zhao et al. (ECCV 2024). *MixDQ: Memory-Efficient Few-Step Text-to-Image Diffusion Models with Metric-Decoupled Mixed Precision Quantization* (`arXiv:2405.17873`).
+- Gemma Team (2025). *Gemma 3 Technical Report* (`arXiv:2503.19786`).
+- Allal et al. (2025). *SmolLM2: When Smol Goes Big — Data-Centric Training of a Small Language Model* (`arXiv:2502.02737`).
+- Wang et al. (2004). *Image Quality Assessment: From Error Visibility to Structural Similarity*. IEEE TIP, 13(4):600–612. DOI: `10.1109/TIP.2003.819861`.
 - ONNX Runtime WebGPU EP Memory Reclamation Issues: `microsoft/onnxruntime` `#34237`, `#21673`, `#33751`.
 
 ---

@@ -1,0 +1,79 @@
+{
+  "tilingFidelity": {
+    "perPreset": [
+      {
+        "preset": "seoul_42",
+        "seed": 42,
+        "denoisedStd": 0.9156,
+        "untiledVsTiledPsnrDb": 34.31,
+        "untiledVsTiledSsim": 0.9858,
+        "untiledVsTiledMae": 2.137,
+        "tiledSeamRatio": 1.2682,
+        "untiledSeamRatio": 1.2578
+      },
+      {
+        "preset": "alpine_1024",
+        "seed": 1024,
+        "denoisedStd": 0.9296,
+        "untiledVsTiledPsnrDb": 34.35,
+        "untiledVsTiledSsim": 0.9842,
+        "untiledVsTiledMae": 1.893,
+        "tiledSeamRatio": 0.9446,
+        "untiledSeamRatio": 0.9376
+      },
+      {
+        "preset": "ceramic_777",
+        "seed": 777,
+        "denoisedStd": 0.9144,
+        "untiledVsTiledPsnrDb": 36.54,
+        "untiledVsTiledSsim": 0.9915,
+        "untiledVsTiledMae": 1.446,
+        "tiledSeamRatio": 1.1197,
+        "untiledSeamRatio": 1.0745
+      },
+      {
+        "preset": "cat_2026",
+        "seed": 2026,
+        "denoisedStd": 1.0532,
+        "untiledVsTiledPsnrDb": 39.05,
+        "untiledVsTiledSsim": 0.9918,
+        "untiledVsTiledMae": 1.258,
+        "tiledSeamRatio": 0.8428,
+        "untiledSeamRatio": 0.856
+      }
+    ],
+    "meanPsnrDb": 36.06,
+    "meanSsim": 0.9883,
+    "meanMae": 1.683,
+    "meanTiledSeamRatio": 1.0438,
+    "meanUntiledSeamRatio": 1.0315
+  },
+  "webgpuVsCpuParity": [
+    {
+      "preset": "ceramic_777",
+      "seed": 777,
+      "webgpuVsCpuPsnrDb": 29.82,
+      "webgpuVsCpuSsim": 0.9433,
+      "webgpuVsCpuMae": 4.273
+    },
+    {
+      "preset": "cat_2026",
+      "seed": 2026,
+      "webgpuVsCpuPsnrDb": 27.97,
+      "webgpuVsCpuSsim": 0.9012,
+      "webgpuVsCpuMae": 6.319
+    }
+  ],
+  "clipBosGuardEvaluation": {
+    "cleanPromptCount": 30,
+    "cleanMinCosine": 1.0,
+    "cleanMeanCosine": 1.0,
+    "corruptedSamples": 1000,
+    "corruptedMeanCosine": -0.0067,
+    "corruptedStdCosine": 0.2517,
+    "corruptedMaxCosine": 0.6767,
+    "threshold": 0.9,
+    "falsePositiveRate": 0.0,
+    "truePositiveRate": 1.0
+  }
+}

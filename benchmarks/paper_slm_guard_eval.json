@@ -1,0 +1,167 @@
+{
+  "evaluatedAt": "2026-11-30T15:14:08.445Z",
+  "results": [
+    {
+      "modelId": "onnx-community/SmolLM2-135M-Instruct-ONNX",
+      "dtype": "q4",
+      "vocabSize": 49152,
+      "hiddenSize": 576,
+      "embedFp16MiB": 54,
+      "exceeds128MBBinding": false,
+      "loadMs": 20035.3,
+      "avgInferenceMsCpu": 2247.3,
+      "promptCount": 12,
+      "rawArtifactCount": 0,
+      "cleanRewriteCount": 12,
+      "guardMergedCount": 0,
+      "guardBlockedCount": 0,
+      "subjectPreservationRate": 1,
+      "samples": [
+        {
+          "original": "cyberpunk seoul alleyway in rain, neon reflections on wet asphalt, cinematic lighting",
+          "raw": "The city of Seoul was abuzz with an electric light as it lay before me. The sky above was painted with hues that seemed to shift and change under my gaze - bright blue at dawn, the",
+          "final": "The city of Seoul was abuzz with an electric light as it lay before me. The sky above was painted with hues that seemed to shift and change under my gaze - bright blue at dawn, then dimming over nighttime shadows. Neon lights danced across wet pavement like gh",
+          "category": "clean_rewrite",
+          "rawArtifact": false,
+          "preserved": true,
+          "elapsedMs": 2410.3
+        },
+        {
+          "original": "alpine snow mountain reflected in crystal turquoise lake at golden sunrise, 35mm landscape photography, crisp clouds",
+          "raw": "The alpine snowstorm was nothing short of breathtaking. The sky glowed with an ethereal light as I stood atop the peak, my gaze sweeping across the serene lake below, its surface r",
+          "final": "The alpine snowstorm was nothing short of breathtaking. The sky glowed with an ethereal light as I stood atop the peak, my gaze sweeping across the serene lake below, its surface reflecting the faint glimmer of crystals that danced on the water's surface like ",
+          "category": "clean_rewrite",
+          "rawArtifact": false,
+          "preserved": true,
+          "elapsedMs": 2296.3
+        },
+        {
+          "original": "minimalist celadon ceramic vase with cherry blossom branch on warm oak table, soft window studio lighting, macro photo",
+          "raw": "Minimalism is all about embracing simplicity and beauty in everyday life. A minimalist cell phone can be just as much of an art piece if you take it to its limits - think glassy wi",
+          "final": "Minimalism is all about embracing simplicity and beauty in everyday life. A minimalist cell phone can be just as much of an art piece if you take it to its limits - think glassy windows or even tiny cubes for maximum impact! The humble camera lens captures thi",
+          "category": "clean_rewrite",
+          "rawArtifact": false,
+          "preserved": true,
+          "elapsedMs": 2239.8
+        },
+        {
+          "original": "fluffy orange tabby cat wearing detailed white astronaut helmet, glowing nebula reflection on glass visor, cinematic portrait",
+          "raw": "The fluffy orange tabbie with its bright blue and black wings glowed like diamonds in the dim light of an observatory. Its sleek white suit was worn down to its bare bones as it st",
+          "final": "The fluffy orange tabbie with its bright blue and black wings glowed like diamonds in the dim light of an observatory. Its sleek white suit was worn down to its bare bones as it stepped out onto the moon's surface for the first time since landing back from lun",
+          "category": "clean_rewrite",
+          "rawArtifact": false,
+          "preserved": true,
+          "elapsedMs": 2891
+        }
+      ]
+    },
+    {
+      "modelId": "onnx-community/SmolLM2-360M-Instruct-ONNX",
+      "dtype": "q4",
+      "vocabSize": 49152,
+      "hiddenSize": 960,
+      "embedFp16MiB": 90,
+      "exceeds128MBBinding": false,
+      "loadMs": 39922.4,
+      "avgInferenceMsCpu": 2800.8,
+      "promptCount": 12,
+      "rawArtifactCount": 0,
+      "cleanRewriteCount": 12,
+      "guardMergedCount": 0,
+      "guardBlockedCount": 0,
+      "subjectPreservationRate": 1,
+      "samples": [
+        {
+          "original": "cyberpunk seoul alleyway in rain, neon reflections on wet asphalt, cinematic lighting",
+          "raw": "Subject: Cyberpunk Seoul Alleyway in Rain, Neon Reflections on Wet Asphalt, Cinematic Lighting",
+          "final": "Subject: Cyberpunk Seoul Alleyway in Rain, Neon Reflections on Wet Asphalt, Cinematic Lighting",
+          "category": "clean_rewrite",
+          "rawArtifact": false,
+          "preserved": true,
+          "elapsedMs": 2299.9
+        },
+        {
+          "original": "alpine snow mountain reflected in crystal turquoise lake at golden sunrise, 35mm landscape photography, crisp clouds",
+          "raw": "Subject: Alpine Snow Mountain Reflection in Crystal Turquoise Lake at Golden Sunrise, 140mm Landscape Photography, Crisp Clouds",
+          "final": "Subject: Alpine Snow Mountain Reflection in Crystal Turquoise Lake at Golden Sunrise, 140mm Landscape Photography, Crisp Clouds",
+          "category": "clean_rewrite",
+          "rawArtifact": false,
+          "preserved": true,
+          "elapsedMs": 2668.2
+        },
+        {
+          "original": "minimalist celadon ceramic vase with cherry blossom branch on warm oak table, soft window studio lighting, macro photo",
+          "raw": "Subject: Minimalistic Ceramic Vase in Cherry Blossom Branch Against Warm Oak Tablelight. Soft Studio Lighting and Macro Photo.",
+          "final": "Subject: Minimalistic Ceramic Vase in Cherry Blossom Branch Against Warm Oak Tablelight. Soft Studio Lighting and Macro Photo.",
+          "category": "clean_rewrite",
+          "rawArtifact": false,
+          "preserved": true,
+          "elapsedMs": 2721.7
+        },
+        {
+          "original": "fluffy orange tabby cat wearing detailed white astronaut helmet, glowing nebula reflection on glass visor, cinematic portrait",
+          "raw": "Subject: \"A Breathtaking Portrait of an Unseen Galaxy\"",
+          "final": "Subject: \"A Breathtaking Portrait of an Unseen Galaxy",
+          "category": "clean_rewrite",
+          "rawArtifact": false,
+          "preserved": true,
+          "elapsedMs": 1380.7
+        }
+      ]
+    },
+    {
+      "modelId": "onnx-community/gemma-3-270m-it-ONNX",
+      "dtype": "q4",
+      "vocabSize": 262144,
+      "hiddenSize": 640,
+      "embedFp16MiB": 320,
+      "exceeds128MBBinding": true,
+      "loadMs": 36163.8,
+      "avgInferenceMsCpu": 1301.5,
+      "promptCount": 12,
+      "rawArtifactCount": 0,
+      "cleanRewriteCount": 12,
+      "guardMergedCount": 0,
+      "guardBlockedCount": 0,
+      "subjectPreservationRate": 1,
+      "samples": [
+        {
+          "original": "cyberpunk seoul alleyway in rain, neon reflections on wet asphalt, cinematic lighting",
+          "raw": "Cyberpunk Seoul Alleyways Rain Neon Reflections Cinematic Lighting\n",
+          "final": "Cyberpunk Seoul Alleyways Rain Neon Reflections Cinematic Lighting",
+          "category": "clean_rewrite",
+          "rawArtifact": false,
+          "preserved": true,
+          "elapsedMs": 1268.8
+        },
+        {
+          "original": "alpine snow mountain reflected in crystal turquoise lake at golden sunrise, 35mm landscape photography, crisp clouds",
+          "raw": "Alpine snowy mountains reflecting a crystalline turquoise lagoon at golden dawn. 30x40m landscape photography with high resolution. Crisp clouds.",
+          "final": "Alpine snowy mountains reflecting a crystalline turquoise lagoon at golden dawn. 30x40m landscape photography with high resolution. Crisp clouds.",
+          "category": "clean_rewrite",
+          "rawArtifact": false,
+          "preserved": true,
+          "elapsedMs": 2265.8
+        },
+        {
+          "original": "minimalist celadon ceramic vase with cherry blossom branch on warm oak table, soft window studio lighting, macro photo",
+          "raw": "Minimalist celadons ceramic vase - cherry blossoms - warm oak room - soft window light.",
+          "final": "Minimalist celadons ceramic vase - cherry blossoms - warm oak room - soft window light.",
+          "category": "clean_rewrite",
+          "rawArtifact": false,
+          "preserved": true,
+          "elapsedMs": 1772.9
+        },
+        {
+          "original": "fluffy orange tabby cat wearing detailed white astronaut helmet, glowing nebula reflection on glass visor, cinematic portrait",
+          "raw": "Fluffy orange cats in a cosmic nebula reflecting a silver/silverish sky. Cinematic portrait.\n",
+          "final": "Fluffy orange cats in a cosmic nebula reflecting a silver/silverish sky. Cinematic portrait.",
+          "category": "clean_rewrite",
+          "rawArtifact": false,
+          "preserved": true,
+          "elapsedMs": 1567.3
+        }
+      ]
+    }
+  ]
+}
