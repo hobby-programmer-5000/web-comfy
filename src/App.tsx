@@ -101,7 +101,7 @@ export default function App() {
 
       {/* Main Content */}
       <main className="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-5 py-4">
-        {activeTab === 'dag' && <DagStudioTab />}
+        {activeTab === 'dag' && <DagStudioTab profile={profile} />}
         {activeTab === 'benchmark' && <PolicyBenchmarkTab />}
         {activeTab === 'wgsl' && <WgslKernelLabTab />}
         {activeTab === 'device' && (

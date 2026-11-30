@@ -1,0 +1,75 @@
+{
+  "exportedAt": "2026-11-30T12:26:57.916Z",
+  "deviceNote": "Android Chrome 156 · Qualcomm Adreno-7xx Vulkan/Dawn (f16:ON, subgroups:ON, ts:ON, maxBufferSize=2.00GB, maxStorageBufferBindingSize=128MB, crossOriginIsolated=true)",
+  "userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Mobile Safari/537.36",
+  "config": {
+    "stagesCount": 4,
+    "weightMBPerStage": 32,
+    "iterations": 1,
+    "chunkSizeMB": 16,
+    "cooldownMs": 40,
+    "keepAnchorSessionInPolicyA": true
+  },
+  "reports": {
+    "A": {
+      "policy": "A",
+      "policyLabel": "Policy A — Naive Shared Device (session.release() only)",
+      "backendUsed": "webgpu",
+      "peakGpuMB": 160.58,
+      "endResidualGpuMB": 128.58,
+      "peakJsHeapMB": 2.7,
+      "endJsHeapMB": 2.7,
+      "totalTimeMs": 2337,
+      "totalOpfsReadMs": 114.8,
+      "totalTeardownMs": 7.3,
+      "oomOccurred": false,
+      "stages": [
+        { "stageId": "iter1_s1", "stageName": "SLM Encoder", "weightMB": 32, "opfsReadMs": 35.6, "sessionInitMs": 45.6, "inferenceMs": 70.7, "teardownMs": 6, "totalMs": 1358.8, "peakGpuMB": 64.02, "afterReleaseGpuMB": 32.58, "afterTeardownGpuMB": 32.58, "jsHeapMB": 2.6, "checksum": 0.0626, "status": "ok" },
+        { "stageId": "iter1_s2", "stageName": "CLIP Text", "weightMB": 32, "opfsReadMs": 23.4, "sessionInitMs": 27.9, "inferenceMs": 53.3, "teardownMs": 0.3, "totalMs": 320.6, "peakGpuMB": 96.58, "afterReleaseGpuMB": 64.58, "afterTeardownGpuMB": 64.58, "jsHeapMB": 2.64, "checksum": 0.0626, "status": "ok" },
+        { "stageId": "iter1_s3", "stageName": "UNet Denoiser", "weightMB": 32, "opfsReadMs": 31.9, "sessionInitMs": 16.4, "inferenceMs": 64, "teardownMs": 0.6, "totalMs": 314.9, "peakGpuMB": 128.58, "afterReleaseGpuMB": 96.58, "afterTeardownGpuMB": 96.58, "jsHeapMB": 2.67, "checksum": 0.0626, "status": "ok" },
+        { "stageId": "iter1_s4", "stageName": "VAE Decoder", "weightMB": 32, "opfsReadMs": 23.9, "sessionInitMs": 19.9, "inferenceMs": 56.9, "teardownMs": 0.4, "totalMs": 201.6, "peakGpuMB": 160.58, "afterReleaseGpuMB": 128.58, "afterTeardownGpuMB": 128.58, "jsHeapMB": 2.7, "checksum": 0.0626, "status": "ok" }
+      ],
+      "timestampIso": "2026-11-30T12:26:53.392Z"
+    },
+    "B": {
+      "policy": "B",
+      "policyLabel": "Policy B — Persistent Worker + Explicit device.destroy()",
+      "backendUsed": "webgpu",
+      "peakGpuMB": 64,
+      "endResidualGpuMB": 0,
+      "peakJsHeapMB": 2.87,
+      "endJsHeapMB": 2.87,
+      "totalTimeMs": 1073.8,
+      "totalOpfsReadMs": 115.8,
+      "totalTeardownMs": 3.2,
+      "oomOccurred": false,
+      "stages": [
+        { "stageId": "iter1_s1", "stageName": "SLM Encoder", "weightMB": 32, "opfsReadMs": 27.4, "sessionInitMs": 377.1, "inferenceMs": 70.7, "teardownMs": 1.3, "totalMs": 502.6, "peakGpuMB": 64, "afterReleaseGpuMB": 0, "afterTeardownGpuMB": 0, "jsHeapMB": 2.75, "checksum": 0.0626, "status": "ok" },
+        { "stageId": "iter1_s2", "stageName": "CLIP Text", "weightMB": 32, "opfsReadMs": 28.4, "sessionInitMs": 25.5, "inferenceMs": 58.5, "teardownMs": 0.6, "totalMs": 119.1, "peakGpuMB": 64, "afterReleaseGpuMB": 0, "afterTeardownGpuMB": 0, "jsHeapMB": 2.81, "checksum": 0.0626, "status": "ok" },
+        { "stageId": "iter1_s3", "stageName": "UNet Denoiser", "weightMB": 32, "opfsReadMs": 30.8, "sessionInitMs": 31.8, "inferenceMs": 56.8, "teardownMs": 0.8, "totalMs": 125.2, "peakGpuMB": 64, "afterReleaseGpuMB": 0, "afterTeardownGpuMB": 0, "jsHeapMB": 2.84, "checksum": 0.0626, "status": "ok" },
+        { "stageId": "iter1_s4", "stageName": "VAE Decoder", "weightMB": 32, "opfsReadMs": 29.2, "sessionInitMs": 39.2, "inferenceMs": 53.1, "teardownMs": 0.5, "totalMs": 127.4, "peakGpuMB": 64, "afterReleaseGpuMB": 0, "afterTeardownGpuMB": 0, "jsHeapMB": 2.87, "checksum": 0.0626, "status": "ok" }
+      ],
+      "timestampIso": "2026-11-30T12:26:54.466Z"
+    },
+    "C": {
+      "policy": "C",
+      "policyLabel": "Policy C — Ephemeral Stage Worker + OPFS Streaming + worker.terminate()",
+      "backendUsed": "webgpu",
+      "peakGpuMB": 64,
+      "endResidualGpuMB": 0,
+      "peakJsHeapMB": 3.11,
+      "endJsHeapMB": 3.11,
+      "totalTimeMs": 2411.2,
+      "totalOpfsReadMs": 101.5,
+      "totalTeardownMs": 166.9,
+      "oomOccurred": false,
+      "stages": [
+        { "stageId": "iter1_s1", "stageName": "SLM Encoder", "weightMB": 32, "opfsReadMs": 27.2, "sessionInitMs": 387.6, "inferenceMs": 77.8, "teardownMs": 41.2, "totalMs": 582.7, "peakGpuMB": 64, "afterReleaseGpuMB": 0, "afterTeardownGpuMB": 0, "jsHeapMB": 2.94, "checksum": 0.0626, "status": "ok" },
+        { "stageId": "iter1_s2", "stageName": "CLIP Text", "weightMB": 32, "opfsReadMs": 26.2, "sessionInitMs": 478.6, "inferenceMs": 98.1, "teardownMs": 43.2, "totalMs": 701.1, "peakGpuMB": 64, "afterReleaseGpuMB": 0, "afterTeardownGpuMB": 0, "jsHeapMB": 3.03, "checksum": 0.0626, "status": "ok" },
+        { "stageId": "iter1_s3", "stageName": "UNet Denoiser", "weightMB": 32, "opfsReadMs": 25.2, "sessionInitMs": 410, "inferenceMs": 67.4, "teardownMs": 41.1, "totalMs": 587.5, "peakGpuMB": 64, "afterReleaseGpuMB": 0, "afterTeardownGpuMB": 0, "jsHeapMB": 3.07, "checksum": 0.0626, "status": "ok" },
+        { "stageId": "iter1_s4", "stageName": "VAE Decoder", "weightMB": 32, "opfsReadMs": 22.9, "sessionInitMs": 368.6, "inferenceMs": 65.1, "teardownMs": 41.4, "totalMs": 538.6, "peakGpuMB": 64, "afterReleaseGpuMB": 0, "afterTeardownGpuMB": 0, "jsHeapMB": 3.11, "checksum": 0.0626, "status": "ok" }
+      ],
+      "timestampIso": "2026-11-30T12:26:56.877Z"
+    }
+  }
+}

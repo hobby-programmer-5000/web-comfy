@@ -57,7 +57,13 @@ interface WorkerState {
   anchorSession: ort.InferenceSession | null;
   backend: 'webgpu' | 'wasm';
   ortConfigured: boolean;
+  lastDeviceLostReason: string | null;
+  subgroupsDisabledReason: string | null;
 }
+
+const WORKER_UA = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+const IS_ANDROID_WORKER = /Android/i.test(WORKER_UA);
+const IS_IOS_WORKER = /iPhone|iPad|iPod/i.test(WORKER_UA);
 
 const state: WorkerState = {
   ledger: createVramLedger(),
@@ -65,6 +71,8 @@ const state: WorkerState = {
   anchorSession: null,
   backend: 'webgpu',
   ortConfigured: false,
+  lastDeviceLostReason: null,
+  subgroupsDisabledReason: null,
 };
 
 // Install prototype-level GPU buffer/texture/device interception BEFORE any ORT Web initialization
@@ -83,14 +91,28 @@ function configureOrtEnv(baseUrl: string): void {
   state.ortConfigured = true;
 }
 
-async function ensureInstrumentedGpuDevice(forceNew = false): Promise<'webgpu' | 'wasm'> {
+async function ensureInstrumentedGpuDevice(
+  forceNew = false,
+  featureMode: 'auto' | 'safe-no-features' = 'auto',
+): Promise<'webgpu' | 'wasm'> {
   if (!('gpu' in navigator) || !navigator.gpu) {
     state.backend = 'wasm';
     return 'wasm';
   }
-  if (state.device && !forceNew) {
+  if (state.device && !forceNew && featureMode === 'auto') {
     state.backend = 'webgpu';
     return 'webgpu';
+  }
+  if (forceNew) {
+    destroyAllTrackedWorkerGpuDevices();
+    if (state.device) {
+      try {
+        state.device.destroy();
+      } catch {
+        // Already destroyed
+      }
+      state.device = null;
+    }
   }
   try {
     const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
@@ -98,10 +120,23 @@ async function ensureInstrumentedGpuDevice(forceNew = false): Promise<'webgpu' |
       state.backend = 'wasm';
       return 'wasm';
     }
+    const info = (adapter as GPUAdapter & { info?: { vendor?: string; architecture?: string; description?: string } }).info;
+    const gpuTag = `${info?.vendor || ''} ${info?.architecture || ''} ${info?.description || ''}`.toLowerCase();
+    const isAdrenoOrAndroid = IS_ANDROID_WORKER || gpuTag.includes('adreno') || gpuTag.includes('qualcomm');
+
     const reqFeatures: GPUFeatureName[] = [];
     const featSet = adapter.features as ReadonlySet<string>;
-    if (featSet.has('shader-f16')) reqFeatures.push('shader-f16');
-    if (featSet.has('subgroups')) reqFeatures.push('subgroups' as GPUFeatureName);
+    state.subgroupsDisabledReason = null;
+    if (featureMode === 'auto') {
+      if (featSet.has('shader-f16')) reqFeatures.push('shader-f16');
+      // On Android Qualcomm Adreno Vulkan drivers, ORT WebGPU subgroup MatMulNBits shaders can crash
+      // libllvm-qgl.so mid-OrtRun() with DeviceLost / MapAsyncStatus=4. Skip subgroups on Adreno/Android.
+      if (featSet.has('subgroups') && !isAdrenoOrAndroid) {
+        reqFeatures.push('subgroups' as GPUFeatureName);
+      } else if (featSet.has('subgroups') && isAdrenoOrAndroid) {
+        state.subgroupsDisabledReason = 'Adreno/Android no-subgroups';
+      }
+    }
 
     const safeMaxBuffer = Math.min(adapter.limits.maxBufferSize, 1024 * 1024 * 1024);
     const safeMaxStorage = Math.min(adapter.limits.maxStorageBufferBindingSize, 512 * 1024 * 1024);
@@ -114,8 +149,10 @@ async function ensureInstrumentedGpuDevice(forceNew = false): Promise<'webgpu' |
       },
     });
 
-    rawDevice.lost.then((info) => {
-      if (info.reason !== 'destroyed') {
+    state.lastDeviceLostReason = null;
+    rawDevice.lost.then((lostInfo) => {
+      if (lostInfo.reason !== 'destroyed') {
+        state.lastDeviceLostReason = `${lostInfo.reason || 'unknown'}: ${lostInfo.message || 'GPU device lost'}`;
         state.device = null;
       }
     });
@@ -184,12 +221,15 @@ async function runSyntheticOnnxStage(msg: {
     weightBytes = rData.data;
     opfsReadMs = rOnnx.readMs + rData.readMs;
   } catch {
-    const synth = generateSyntheticExternalOnnxStage(
-      `bench_${msg.stageId}_${msg.weightMB}mb`,
-      msg.weightMB,
-    );
-    await writeOpfsFileInWorker(onnxFileName, synth.onnxBytes, chunkBytes);
-    await writeOpfsFileInWorker(dataFileName, synth.externalWeightBytes, chunkBytes);
+    // Scope synthetic generator arrays tightly so GC can reclaim them before reading back from OPFS (iOS Jetsam safety)
+    {
+      const synth = generateSyntheticExternalOnnxStage(
+        `bench_${msg.stageId}_${msg.weightMB}mb`,
+        msg.weightMB,
+      );
+      await writeOpfsFileInWorker(onnxFileName, synth.onnxBytes, chunkBytes);
+      await writeOpfsFileInWorker(dataFileName, synth.externalWeightBytes, chunkBytes);
+    }
     const rOnnx = await readOpfsFileInWorker(onnxFileName, chunkBytes);
     const rData = await readOpfsFileInWorker(dataFileName, chunkBytes);
     onnxBytes = rOnnx.data;
@@ -202,6 +242,7 @@ async function runSyntheticOnnxStage(msg: {
   const initStart = performance.now();
   const session = await ort.InferenceSession.create(onnxBytes, {
     executionProviders: backendUsed === 'webgpu' ? ['webgpu', 'wasm'] : ['wasm'],
+    enableCpuMemArena: false,
     externalData: [
       {
         path: dataFileName,
@@ -446,6 +487,7 @@ async function runDiffusionPipelineStage(msg: {
   outputBuffer: ArrayBuffer;
   outputWidth?: number;
   outputHeight?: number;
+  executionNote?: string;
 }> {
   configureOrtEnv(msg.baseUrl);
   const t0 = performance.now();
@@ -456,30 +498,14 @@ async function runDiffusionPipelineStage(msg: {
   const latentH = Math.max(16, Math.floor(msg.resolution / 8));
   const latentW = Math.max(16, Math.floor(msg.resolution / 8));
 
-  // Helper to load real ONNX stage from OPFS if user imported Colab SDXS/SD-Turbo/TAESD weights
-  const tryLoadOpfsSession = async (): Promise<ort.InferenceSession | null> => {
-    if (!msg.opfsOnnxFile) return null;
-    try {
-      const onnxRes = await readOpfsFileInWorker(msg.opfsOnnxFile);
-      const externalData: Array<{ path: string; data: Uint8Array }> = [];
-      for (const extFile of msg.opfsExternalFiles || []) {
-        const extRes = await readOpfsFileInWorker(extFile);
-        externalData.push({ path: extFile, data: extRes.data });
-      }
-      timeline.push(state.ledger.makeSample(relMs(), msg.stage, 'opfs-read', readJsHeapMB()));
-      const sess = await ort.InferenceSession.create(onnxRes.data, {
-        executionProviders: backendUsed === 'webgpu' ? ['webgpu', 'wasm'] : ['wasm'],
-        ...(externalData.length > 0 ? { externalData } : {}),
-      });
-      timeline.push(state.ledger.makeSample(relMs(), msg.stage, 'session-created', readJsHeapMB()));
-      return sess;
-    } catch {
-      return null;
-    }
-  };
-
   const cleanupDevice = async (sess: ort.InferenceSession | null) => {
-    if (sess) await sess.release();
+    if (sess) {
+      try {
+        await sess.release();
+      } catch {
+        // Session may already be invalidated after GPU device loss
+      }
+    }
     timeline.push(state.ledger.makeSample(relMs(), msg.stage, 'after-release', readJsHeapMB(), true));
     if (msg.policy === 'B' || msg.policy === 'C') {
       destroyAllTrackedWorkerGpuDevices();
@@ -495,6 +521,107 @@ async function runDiffusionPipelineStage(msg: {
     }
   };
 
+  type EpTier = 'webgpu-auto' | 'webgpu-safe' | 'wasm';
+
+  const openOpfsSession = async (tier: EpTier): Promise<ort.InferenceSession> => {
+    if (tier === 'webgpu-auto') {
+      await ensureInstrumentedGpuDevice(false, 'auto');
+    } else if (tier === 'webgpu-safe') {
+      await ensureInstrumentedGpuDevice(true, 'safe-no-features');
+    } else {
+      destroyAllTrackedWorkerGpuDevices();
+      if (state.device) {
+        try {
+          state.device.destroy();
+        } catch {
+          // Ignore
+        }
+        state.device = null;
+      }
+    }
+
+    const onnxRes = await readOpfsFileInWorker(msg.opfsOnnxFile!);
+    const externalData: Array<{ path: string; data: Uint8Array }> = [];
+    for (const extFile of msg.opfsExternalFiles || []) {
+      const extRes = await readOpfsFileInWorker(extFile);
+      externalData.push({ path: extFile, data: extRes.data });
+    }
+    timeline.push(state.ledger.makeSample(relMs(), msg.stage, 'opfs-read', readJsHeapMB()));
+
+    const executionProviders = tier === 'wasm' ? ['wasm'] : state.backend === 'webgpu' ? ['webgpu', 'wasm'] : ['wasm'];
+    const sess = await ort.InferenceSession.create(onnxRes.data, {
+      executionProviders,
+      enableCpuMemArena: false,
+      ...(externalData.length > 0 ? { externalData } : {}),
+    });
+    // Promptly drop JS references to 250-430MB external weight buffers before OrtRun() (crucial on UMA mobile RAM)
+    externalData.length = 0;
+    timeline.push(state.ledger.makeSample(relMs(), msg.stage, 'session-created', readJsHeapMB()));
+    return sess;
+  };
+
+  const executeRealOpfsWithRecovery = async <T,>(
+    stageLabel: string,
+    runner: (sess: ort.InferenceSession) => Promise<T>,
+  ): Promise<{ value: T; peakGpuMB: number; executionNote: string } | null> => {
+    if (!msg.opfsOnnxFile) return null;
+
+    const tiers: EpTier[] =
+      backendUsed === 'webgpu' ? ['webgpu-auto', 'webgpu-safe', 'wasm'] : ['wasm'];
+    let lastErr: unknown = null;
+
+    for (let idx = 0; idx < tiers.length; idx++) {
+      const tier = tiers[idx];
+      let sess: ort.InferenceSession | null = null;
+      try {
+        if (tier === 'webgpu-safe') {
+          self.postMessage({
+            type: 'PROGRESS',
+            stageId: msg.stage,
+            detail: `${stageLabel}: WebGPU device lost — retrying safe WebGPU (no-f16/no-subgroups)...`,
+          });
+        } else if (tier === 'wasm' && idx > 0) {
+          self.postMessage({
+            type: 'PROGRESS',
+            stageId: msg.stage,
+            detail: `${stageLabel}: WebGPU lost on mobile GPU — recovering on WASM CPU...`,
+          });
+        }
+        sess = await openOpfsSession(tier);
+        const value = await runner(sess);
+        const peakGpuMB = state.ledger.getSnapshot().peakMB;
+        await cleanupDevice(sess);
+        const executionNote =
+          tier === 'webgpu-auto'
+            ? state.subgroupsDisabledReason
+              ? `WebGPU (${state.subgroupsDisabledReason})`
+              : 'WebGPU'
+            : tier === 'webgpu-safe'
+              ? 'WebGPU safe FP32 recovery'
+              : idx > 0
+                ? 'WASM recovery (after WebGPU device lost)'
+                : 'WASM';
+        return { value, peakGpuMB, executionNote };
+      } catch (err) {
+        lastErr = err;
+        await cleanupDevice(sess);
+        const errText = err instanceof Error ? err.message : String(err);
+        // Only retry across tiers for WebGPU runtime/device-loss errors; missing OPFS files abort immediately
+        const isRecoverableGpuErr =
+          tier !== 'wasm' &&
+          /OrtRun|MapAsyncStatus|mapAsync|device|webgpu|Instance reference|VK_ERROR|shader|createBuffer/i.test(errText);
+        if (!isRecoverableGpuErr) {
+          throw new Error(`[${stageLabel}] ${errText}`);
+        }
+      }
+    }
+
+    const lostSuffix = state.lastDeviceLostReason ? ` (${state.lastDeviceLostReason})` : '';
+    throw new Error(
+      `[${stageLabel}] ${lastErr instanceof Error ? lastErr.message : String(lastErr)}${lostSuffix}`,
+    );
+  };
+
   if (msg.stage === 'clip_encode') {
     let tokData: ClipTokenizerData | null = null;
     try {
@@ -505,36 +632,43 @@ async function runDiffusionPipelineStage(msg: {
     }
 
     const tokenIds = encodePromptToClipIds(msg.prompt, tokData);
-    const realSess = await tryLoadOpfsSession();
-    if (realSess) {
+    const realRes = await executeRealOpfsWithRecovery('CLIP', async (realSess) => {
       const inputName = realSess.inputNames[0] || 'input_ids';
       const inputTensor = new ort.Tensor('int64', tokenIds, [1, tokenIds.length]);
-      const outMap = await realSess.run({ [inputName]: inputTensor });
-      const firstOut = outMap[realSess.outputNames[0]] as ort.Tensor;
-      const emb = await onnxTensorToFloat32(firstOut);
-      inputTensor.dispose();
-      firstOut.dispose();
-      const peakGpuMB = state.ledger.getSnapshot().peakMB;
-      await cleanupDevice(realSess);
+      try {
+        const outMap = await realSess.run({ [inputName]: inputTensor });
+        const firstOut = outMap[realSess.outputNames[0]] as ort.Tensor;
+        try {
+          return await onnxTensorToFloat32(firstOut);
+        } finally {
+          firstOut.dispose();
+        }
+      } finally {
+        inputTensor.dispose();
+      }
+    });
+    if (realRes) {
       return {
         stage: msg.stage,
         usedRealModel: true,
         elapsedMs: Number((performance.now() - t0).toFixed(1)),
-        peakGpuMB,
+        peakGpuMB: realRes.peakGpuMB,
         afterTeardownGpuMB: state.ledger.getSnapshot().activeMB,
         tileCount: 1,
         timeline,
-        outputBuffer: emb.buffer,
+        outputBuffer: realRes.value.buffer,
+        executionNote: realRes.executionNote,
       };
     }
 
-    // Real WebGPU ONNX synthetic proxy stage (16MB CLIP workload) so GPU memory orchestration is genuinely exercised
+    // Real WebGPU ONNX synthetic proxy stage (lighter 8MB on iOS Safari to stay under Jetsam)
+    const clipProxyMB = IS_IOS_WORKER ? 8 : 16;
     const synthRes = await runSyntheticOnnxStage({
       baseUrl: msg.baseUrl,
       stageId: 'dag_clip',
-      stageName: 'CLIP Text Encoder (16MB WebGPU Proxy)',
-      weightMB: 16,
-      chunkSizeMB: 16,
+      stageName: `CLIP Text Encoder (${clipProxyMB}MB WebGPU Proxy)`,
+      weightMB: clipProxyMB,
+      chunkSizeMB: clipProxyMB,
       policy: msg.policy,
       keepAnchorSessionInPolicyA: false,
       runOriginMs: msg.runOriginMs,
@@ -558,61 +692,76 @@ async function runDiffusionPipelineStage(msg: {
 
   if (msg.stage === 'ksampler_denoiser') {
     const schedule = buildEulerSchedule(msg.steps);
-    let sample = generateGaussianLatent(4, latentH, latentW, msg.seed);
-    const realSess = await tryLoadOpfsSession();
+    const initialLatent = generateGaussianLatent(4, latentH, latentW, msg.seed);
 
-    if (realSess && msg.embeddingBuffer) {
-      // EulerDiscreteScheduler scales initial standard normal noise by init_noise_sigma (= sigma[0])
-      const initSigma = schedule.sigmas[0];
-      for (let i = 0; i < sample.length; i++) sample[i] *= initSigma;
+    if (msg.opfsOnnxFile && msg.embeddingBuffer) {
+      const embSource = new Float32Array(msg.embeddingBuffer);
+      const realRes = await executeRealOpfsWithRecovery('UNet', async (realSess) => {
+        let sample = new Float32Array(initialLatent);
+        // EulerDiscreteScheduler scales initial standard normal noise by init_noise_sigma (= sigma[0])
+        const initSigma = schedule.sigmas[0];
+        for (let i = 0; i < sample.length; i++) sample[i] *= initSigma;
 
-      const emb = new Float32Array(msg.embeddingBuffer);
-      const embTensor = new ort.Tensor('float32', emb, [1, 77, Math.floor(emb.length / 77)]);
-      for (let s = 0; s < schedule.timesteps.length; s++) {
-        const sigma = schedule.sigmas[s];
-        const sigmaNext = schedule.sigmas[s + 1];
-        const scale = 1 / Math.sqrt(sigma * sigma + 1);
-        const scaled = new Float32Array(sample.length);
-        for (let i = 0; i < sample.length; i++) scaled[i] = sample[i] * scale;
+        const embTensor = new ort.Tensor('float32', embSource, [1, 77, Math.floor(embSource.length / 77)]);
+        try {
+          for (let s = 0; s < schedule.timesteps.length; s++) {
+            const sigma = schedule.sigmas[s];
+            const sigmaNext = schedule.sigmas[s + 1];
+            const scale = 1 / Math.sqrt(sigma * sigma + 1);
+            const scaled = new Float32Array(sample.length);
+            for (let i = 0; i < sample.length; i++) scaled[i] = sample[i] * scale;
 
-        const sampleTensor = new ort.Tensor('float32', scaled, [1, 4, latentH, latentW]);
-        const tTensor = new ort.Tensor('float32', new Float32Array([schedule.timesteps[s]]), [1]);
-        const feeds: Record<string, ort.Tensor> = {};
-        for (const name of realSess.inputNames) {
-          if (name.includes('sample')) feeds[name] = sampleTensor;
-          else if (name.includes('time')) feeds[name] = tTensor;
-          else feeds[name] = embTensor;
+            const sampleTensor = new ort.Tensor('float32', scaled, [1, 4, latentH, latentW]);
+            const tTensor = new ort.Tensor('float32', new Float32Array([schedule.timesteps[s]]), [1]);
+            const feeds: Record<string, ort.Tensor> = {};
+            for (const name of realSess.inputNames) {
+              if (name.includes('sample')) feeds[name] = sampleTensor;
+              else if (name.includes('time')) feeds[name] = tTensor;
+              else feeds[name] = embTensor;
+            }
+            try {
+              const out = await realSess.run(feeds);
+              const epsTensor = out[realSess.outputNames[0]] as ort.Tensor;
+              try {
+                const eps = await onnxTensorToFloat32(epsTensor);
+                sample = stepEulerEpsilon(sample, eps, sigma, sigmaNext);
+              } finally {
+                epsTensor.dispose();
+              }
+            } finally {
+              sampleTensor.dispose();
+              tTensor.dispose();
+            }
+          }
+          return sample;
+        } finally {
+          embTensor.dispose();
         }
-        const out = await realSess.run(feeds);
-        const epsTensor = out[realSess.outputNames[0]] as ort.Tensor;
-        const eps = await onnxTensorToFloat32(epsTensor);
-        sample = stepEulerEpsilon(sample, eps, sigma, sigmaNext);
-        sampleTensor.dispose();
-        tTensor.dispose();
-        epsTensor.dispose();
+      });
+
+      if (realRes) {
+        return {
+          stage: msg.stage,
+          usedRealModel: true,
+          elapsedMs: Number((performance.now() - t0).toFixed(1)),
+          peakGpuMB: realRes.peakGpuMB,
+          afterTeardownGpuMB: state.ledger.getSnapshot().activeMB,
+          tileCount: 1,
+          timeline,
+          outputBuffer: realRes.value.buffer,
+          executionNote: realRes.executionNote,
+        };
       }
-      embTensor.dispose();
-      const peakGpuMB = state.ledger.getSnapshot().peakMB;
-      await cleanupDevice(realSess);
-      return {
-        stage: msg.stage,
-        usedRealModel: true,
-        elapsedMs: Number((performance.now() - t0).toFixed(1)),
-        peakGpuMB,
-        afterTeardownGpuMB: state.ledger.getSnapshot().activeMB,
-        tileCount: 1,
-        timeline,
-        outputBuffer: sample.buffer,
-      };
     }
 
-    // Real WebGPU ONNX proxy workload representing quantized 1-step SDXS UNet (32MB)
+    let sample = new Float32Array(initialLatent);
+    const unetProxyMB = IS_IOS_WORKER ? 8 : 32;
     const synthRes = await runSyntheticOnnxStage({
       baseUrl: msg.baseUrl,
       stageId: 'dag_unet',
-      stageName: 'SDXS 1-Step Denoiser (32MB WebGPU Proxy)',
-      weightMB: 32,
-      chunkSizeMB: 16,
+      stageName: `SDXS 1-Step Denoiser (${unetProxyMB}MB WebGPU Proxy)`,
+      weightMB: unetProxyMB,
+      chunkSizeMB: IS_IOS_WORKER ? 8 : 16,
       policy: msg.policy,
       keepAnchorSessionInPolicyA: false,
       runOriginMs: msg.runOriginMs,
@@ -645,25 +794,30 @@ async function runDiffusionPipelineStage(msg: {
       ? splitLatentIntoTiles(latent, 4, latentH, latentW, msg.tileSize, msg.tileOverlap)
       : [{ index: 0, x0: 0, y0: 0, width: latentW, height: latentH, data: latent }];
 
-  const realSess = await tryLoadOpfsSession();
-  if (realSess) {
+  const realVaeRes = await executeRealOpfsWithRecovery('VAE', async (realSess) => {
     const decodedTiles: Array<{ x0: number; y0: number; width: number; height: number; rgbData: Float32Array }> = [];
     const inputName = realSess.inputNames[0] || 'latent_sample';
 
     for (const tile of tiles) {
       const inTensor = new ort.Tensor('float32', tile.data, [1, 4, tile.height, tile.width]);
-      const outMap = await realSess.run({ [inputName]: inTensor });
-      const rgbOut = outMap[realSess.outputNames[0]] as ort.Tensor;
-      const rgbData = await onnxTensorToFloat32(rgbOut);
-      decodedTiles.push({
-        x0: tile.x0,
-        y0: tile.y0,
-        width: tile.width,
-        height: tile.height,
-        rgbData,
-      });
-      inTensor.dispose();
-      rgbOut.dispose();
+      try {
+        const outMap = await realSess.run({ [inputName]: inTensor });
+        const rgbOut = outMap[realSess.outputNames[0]] as ort.Tensor;
+        try {
+          const rgbData = await onnxTensorToFloat32(rgbOut);
+          decodedTiles.push({
+            x0: tile.x0,
+            y0: tile.y0,
+            width: tile.width,
+            height: tile.height,
+            rgbData,
+          });
+        } finally {
+          rgbOut.dispose();
+        }
+      } finally {
+        inTensor.dispose();
+      }
     }
 
     const fullRgb =
@@ -671,31 +825,43 @@ async function runDiffusionPipelineStage(msg: {
         ? blendDecodedRgbTiles(decodedTiles, msg.resolution, msg.resolution, 8, msg.tileOverlap)
         : decodedTiles[0].rgbData;
     // Exported TinyVaeDecodeWrapper / FullVaeWrapper both emit standard [-1, 1] RGB tensors
-    const rgba = rgbTensorToRgba(fullRgb, msg.resolution, msg.resolution, 'minus1-to-1');
-    const peakGpuMB = state.ledger.getSnapshot().peakMB;
-    await cleanupDevice(realSess);
+    return rgbTensorToRgba(fullRgb, msg.resolution, msg.resolution, 'minus1-to-1');
+  });
+
+  if (realVaeRes) {
     return {
       stage: msg.stage,
       usedRealModel: true,
       elapsedMs: Number((performance.now() - t0).toFixed(1)),
-      peakGpuMB,
+      peakGpuMB: realVaeRes.peakGpuMB,
       afterTeardownGpuMB: state.ledger.getSnapshot().activeMB,
       tileCount: tiles.length,
       timeline,
-      outputBuffer: rgba.buffer as ArrayBuffer,
+      outputBuffer: realVaeRes.value.buffer as ArrayBuffer,
       outputWidth: msg.resolution,
       outputHeight: msg.resolution,
+      executionNote: realVaeRes.executionNote,
     };
   }
 
-  // Real WebGPU proxy workload reflecting TAESD (~4MB) vs Tiled VAE (~16MB) vs Full VAE (~48MB)
-  const vaeWeightMB = msg.vaeMode === 'taesd' ? 4 : msg.vaeMode === 'tiled-vae' ? 16 : 48;
+  // Real WebGPU proxy workload reflecting TAESD (~4MB) vs Tiled VAE (~16MB) vs Full VAE (~48MB; scaled down on iOS)
+  const vaeWeightMB = IS_IOS_WORKER
+    ? msg.vaeMode === 'taesd'
+      ? 4
+      : msg.vaeMode === 'tiled-vae'
+        ? 8
+        : 16
+    : msg.vaeMode === 'taesd'
+      ? 4
+      : msg.vaeMode === 'tiled-vae'
+        ? 16
+        : 48;
   const synthRes = await runSyntheticOnnxStage({
     baseUrl: msg.baseUrl,
     stageId: `dag_vae_${msg.vaeMode}`,
     stageName: `VAE Decode (${msg.vaeMode})`,
     weightMB: vaeWeightMB,
-    chunkSizeMB: 16,
+    chunkSizeMB: IS_IOS_WORKER ? 8 : 16,
     policy: msg.policy,
     keepAnchorSessionInPolicyA: false,
     runOriginMs: msg.runOriginMs,

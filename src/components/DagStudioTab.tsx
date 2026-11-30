@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
@@ -15,6 +15,7 @@ import type {
   DagNodeStatus,
   DagRunConfig,
   DagRunSummary,
+  HardwareProfile,
   MemoryPolicy,
   VaeDecodeMode,
   VramTelemetrySample,
@@ -23,9 +24,26 @@ import { clearDagArtifactCache, executeWebComfyDag } from '../engine/dagSchedule
 import { VramTimelineChart } from './VramTimelineChart';
 
 const VERIFIED_SLM_MODELS = [
-  { id: 'onnx-community/gemma-3-270m-it-ONNX', label: 'Gemma 3 270M IT (q4f16 · 초경량 추천)' },
-  { id: 'onnx-community/SmolLM2-360M-ONNX', label: 'SmolLM2 360M (q4f16 · 모바일 최적)' },
-  { id: 'onnx-community/Qwen3-0.6B-ONNX', label: 'Qwen3 0.6B (q4f16 · /no_think 고품질)' },
+  {
+    id: 'onnx-community/SmolLM2-360M-Instruct-ONNX',
+    label: 'SmolLM2 360M Instruct (q4f16 · 모바일 128MB 바인딩 안전 추천)',
+    highVocabBindingRisk: false,
+  },
+  {
+    id: 'onnx-community/SmolLM2-135M-Instruct-ONNX',
+    label: 'SmolLM2 135M Instruct (q4f16 · 112MB 초경량 모바일)',
+    highVocabBindingRisk: false,
+  },
+  {
+    id: 'onnx-community/gemma-3-270m-it-ONNX',
+    label: 'Gemma 3 270M IT (q4f16 · 데스크톱 추천 / 262K 어휘)',
+    highVocabBindingRisk: true,
+  },
+  {
+    id: 'onnx-community/Qwen3-0.6B-ONNX',
+    label: 'Qwen3 0.6B (q4f16 · /no_think 데스크톱 고품질)',
+    highVocabBindingRisk: true,
+  },
 ];
 
 const PROMPT_PRESETS = [
@@ -51,7 +69,11 @@ const PROMPT_PRESETS = [
   },
 ];
 
-export const DagStudioTab: React.FC = () => {
+interface DagStudioTabProps {
+  profile?: HardwareProfile | null;
+}
+
+export const DagStudioTab: React.FC<DagStudioTabProps> = ({ profile }) => {
   const [config, setConfig] = useState<DagRunConfig>({
     prompt: 'cyberpunk seoul alleyway in rain, neon reflections on wet asphalt, cinematic lighting',
     negativePrompt: 'blurry, low quality, artifacts',
@@ -68,6 +90,26 @@ export const DagStudioTab: React.FC = () => {
     cooldownMs: 40,
     remoteManifestBaseUrl: '',
   });
+
+  // Auto-apply iOS Jetsam cooldown and desktop/mobile SLM defaults once hardware profile finishes probing
+  useEffect(() => {
+    if (!profile) return;
+    setConfig((c) => {
+      const nextCooldown = profile.isIOS ? 250 : c.cooldownMs;
+      const isTightBinding = profile.limits.maxStorageBufferBindingSize <= 128 * 1024 * 1024;
+      const nextSlm =
+        !isTightBinding && !profile.isMobile && c.slmModelId === VERIFIED_SLM_MODELS[0].id
+          ? 'onnx-community/gemma-3-270m-it-ONNX'
+          : c.slmModelId;
+      if (nextCooldown === c.cooldownMs && nextSlm === c.slmModelId) return c;
+      return { ...c, cooldownMs: nextCooldown, slmModelId: nextSlm };
+    });
+  }, [profile]);
+
+  const isTightBindingGpu = Boolean(
+    profile && profile.limits.maxStorageBufferBindingSize <= 128 * 1024 * 1024,
+  );
+  const selectedSlmMeta = VERIFIED_SLM_MODELS.find((m) => m.id === config.slmModelId);
 
   const [running, setRunning] = useState(false);
   const [seedText, setSeedText] = useState('42');
@@ -281,18 +323,25 @@ export const DagStudioTab: React.FC = () => {
               />
             </label>
             {config.enableSlmDirector && (
-              <select
-                disabled={running}
-                value={config.slmModelId}
-                onChange={(e) => setConfig((c) => ({ ...c, slmModelId: e.target.value }))}
-                className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-200"
-              >
-                {VERIFIED_SLM_MODELS.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
+              <>
+                <select
+                  disabled={running}
+                  value={config.slmModelId}
+                  onChange={(e) => setConfig((c) => ({ ...c, slmModelId: e.target.value }))}
+                  className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-200"
+                >
+                  {VERIFIED_SLM_MODELS.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+                {isTightBindingGpu && selectedSlmMeta?.highVocabBindingRisk && (
+                  <p className="rounded-lg border border-amber-500/40 bg-amber-950/40 px-2.5 py-1.5 text-[11px] text-amber-200">
+                    현재 GPU <code>maxStorageBufferBindingSize ≤ 128 MB</code> 환경에서는 대형 어휘(262K/152K) SLM이 단일 버퍼 한계로 폴백될 수 있습니다. <strong>SmolLM2 360M/135M Instruct</strong>를 권장합니다.
+                  </p>
+                )}
+              </>
             )}
             <p className="text-[11px] text-slate-400">
               활성화 시 Hugging Face `onnx-community` q4f16 SLM을 일회용 Worker에서 실행 후 즉시 `worker.terminate()`로 VRAM을 0 MB로 비우고 CLIP/UNet으로 넘어갑니다.

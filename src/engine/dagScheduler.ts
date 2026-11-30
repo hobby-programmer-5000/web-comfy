@@ -340,6 +340,8 @@ export async function executeWebComfyDag(
   let expandedPrompt = config.prompt.trim();
   let realDiffusionCount = 0;
   let usedRealSlm = false;
+  let slmFallbackNote: string | null = null;
+  const stageExecNotes: string[] = [];
   let tileCount = 1;
   let imageDataUrl: string | null = null;
 
@@ -386,6 +388,7 @@ export async function executeWebComfyDag(
       );
       expandedPrompt = res.expandedPrompt;
       usedRealSlm = res.usedRealSlm;
+      slmFallbackNote = res.usedRealSlm ? null : res.slmNote || 'offline';
       dagCache.slm = { key: keys.slm_director, expandedPrompt, usedRealSlm: res.usedRealSlm };
       timeline.push(...res.timeline);
 
@@ -426,23 +429,33 @@ export async function executeWebComfyDag(
         afterTeardownGpuMB: number;
         timeline: VramTelemetrySample[];
         outputBuffer: ArrayBuffer;
-      }>(worker, {
-        type: 'RUN_DIFFUSION_STAGE',
-        baseUrl,
-        stage: 'clip_encode',
-        policy: config.policy,
-        prompt: expandedPrompt,
-        seed: config.seed,
-        steps: config.steps,
-        resolution: config.resolution,
-        vaeMode: config.vaeMode,
-        tileSize: config.tileSize,
-        tileOverlap: config.tileOverlap,
-        runOriginMs,
-        opfsOnnxFile: match.onnx,
-        opfsExternalFiles: match.externals,
-      });
+        executionNote?: string;
+      }>(
+        worker,
+        {
+          type: 'RUN_DIFFUSION_STAGE',
+          baseUrl,
+          stage: 'clip_encode',
+          policy: config.policy,
+          prompt: expandedPrompt,
+          seed: config.seed,
+          steps: config.steps,
+          resolution: config.resolution,
+          vaeMode: config.vaeMode,
+          tileSize: config.tileSize,
+          tileOverlap: config.tileOverlap,
+          runOriginMs,
+          opfsOnnxFile: match.onnx,
+          opfsExternalFiles: match.externals,
+        },
+        [],
+        (detail) => {
+          nodes[1].detail = detail;
+          emit();
+        },
+      );
       if (res.usedRealModel) realDiffusionCount += 1;
+      if (res.executionNote) stageExecNotes.push(`CLIP: ${res.executionNote}`);
       embeddingBuf = res.outputBuffer;
       dagCache.clip = { key: keys.clip_encode, embedding: embeddingBuf.slice(0), usedRealModel: res.usedRealModel };
       timeline.push(...res.timeline);
@@ -455,8 +468,8 @@ export async function executeWebComfyDag(
       nodes[1].peakGpuMB = res.peakGpuMB;
       nodes[1].afterTeardownGpuMB = config.policy === 'C' ? 0 : res.afterTeardownGpuMB;
       nodes[1].detail = res.usedRealModel
-        ? `Real OPFS CLIP ONNX (${res.elapsedMs}ms)`
-        : `WebGPU 16MB ONNX Proxy (${res.elapsedMs}ms)`;
+        ? `Real OPFS CLIP (${res.executionNote || 'WebGPU'}, ${res.elapsedMs}ms)`
+        : `WebGPU ONNX Proxy (${res.elapsedMs}ms)`;
       emit();
     }
 
@@ -482,6 +495,7 @@ export async function executeWebComfyDag(
         afterTeardownGpuMB: number;
         timeline: VramTelemetrySample[];
         outputBuffer: ArrayBuffer;
+        executionNote?: string;
       }>(
         worker,
         {
@@ -502,8 +516,13 @@ export async function executeWebComfyDag(
           opfsExternalFiles: match.externals,
         },
         [sendEmb],
+        (detail) => {
+          nodes[2].detail = detail;
+          emit();
+        },
       );
       if (res.usedRealModel) realDiffusionCount += 1;
+      if (res.executionNote) stageExecNotes.push(`UNet: ${res.executionNote}`);
       latentBuf = res.outputBuffer;
       dagCache.unet = { key: keys.ksampler_denoiser, latent: latentBuf.slice(0), usedRealModel: res.usedRealModel };
       timeline.push(...res.timeline);
@@ -516,8 +535,8 @@ export async function executeWebComfyDag(
       nodes[2].peakGpuMB = res.peakGpuMB;
       nodes[2].afterTeardownGpuMB = config.policy === 'C' ? 0 : res.afterTeardownGpuMB;
       nodes[2].detail = res.usedRealModel
-        ? `Real OPFS UNet ONNX (${res.elapsedMs}ms)`
-        : `WebGPU 32MB ONNX Proxy (${res.elapsedMs}ms)`;
+        ? `Real OPFS UNet (${res.executionNote || 'WebGPU'}, ${res.elapsedMs}ms)`
+        : `WebGPU ONNX Proxy (${res.elapsedMs}ms)`;
       emit();
     }
 
@@ -544,6 +563,7 @@ export async function executeWebComfyDag(
       outputBuffer: ArrayBuffer;
       outputWidth?: number;
       outputHeight?: number;
+      executionNote?: string;
     }>(
       worker,
       {
@@ -564,8 +584,13 @@ export async function executeWebComfyDag(
         opfsExternalFiles: vaeMatch.externals,
       },
       [sendLatent],
+      (detail) => {
+        nodes[3].detail = detail;
+        emit();
+      },
     );
     if (vaeRes.usedRealModel) realDiffusionCount += 1;
+    if (vaeRes.executionNote) stageExecNotes.push(`VAE: ${vaeRes.executionNote}`);
     tileCount = vaeRes.tileCount;
     timeline.push(...vaeRes.timeline);
     if (config.policy === 'C') {
@@ -582,12 +607,18 @@ export async function executeWebComfyDag(
     nodes[3].peakGpuMB = vaeRes.peakGpuMB;
     nodes[3].afterTeardownGpuMB = config.policy === 'C' ? 0 : vaeRes.afterTeardownGpuMB;
     nodes[3].detail = vaeRes.usedRealModel
-      ? `Real OPFS ${config.vaeMode.toUpperCase()} (${tileCount} tiles, ${vaeRes.elapsedMs}ms)`
+      ? `Real OPFS ${config.vaeMode.toUpperCase()} (${vaeRes.executionNote || 'WebGPU'}, ${tileCount} tiles, ${vaeRes.elapsedMs}ms)`
       : `WebGPU ${config.vaeMode.toUpperCase()} Proxy (${tileCount} tiles, ${vaeRes.elapsedMs}ms)`;
     emit();
 
     const peakGpuMB = Math.max(...nodes.map((n) => n.peakGpuMB), 0);
     const endResidualGpuMB = config.policy === 'C' ? 0 : nodes[3].afterTeardownGpuMB;
+    const slmSummaryPrefix = config.enableSlmDirector
+      ? usedRealSlm
+        ? 'Stage 1 ran real WebGPU q4f16 SLM; '
+        : `Stage 1 SLM fell back (${slmFallbackNote || 'device/binding limit'}); `
+      : '';
+    const execSummarySuffix = stageExecNotes.length > 0 ? ` [${stageExecNotes.join(' · ')}]` : '';
 
     return {
       runId: `run_${Date.now()}`,
@@ -604,8 +635,8 @@ export async function executeWebComfyDag(
       tileCount,
       note:
         realDiffusionCount === 3
-          ? 'All 3 diffusion stages ran on real Colab-exported OPFS ONNX weights via WebGPU.'
-          : `${usedRealSlm ? 'Stage 1 ran real WebGPU q4f16 SLM; ' : ''}Diffusion stages ran real WebGPU ONNX memory/tiling proxies (import Colab SDXS/TAESD ONNX shards into OPFS in Tab 4 to switch automatically to photoreal weights).`,
+          ? `${slmSummaryPrefix}All 3 diffusion stages ran on real OPFS ONNX weights.${execSummarySuffix}`
+          : `${slmSummaryPrefix}Diffusion stages ran real WebGPU ONNX memory/tiling proxies (import Colab SDXS/TAESD ONNX shards into OPFS in Tab 4 to switch automatically to photoreal weights).`,
     };
   } finally {
     if (persistentWorker) {

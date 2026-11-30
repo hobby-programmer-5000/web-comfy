@@ -57,8 +57,22 @@
 | **Node 4A (Untiled TAESD)** | `taesd_decoder.onnx` (`4.69 MB`, FP32, 1타일, cos `1.0000`) | `607.06 MB` | `2,127.2 ms` | **0.00 MB** |
 | **Node 4B (9-Tile Tiled VAE)** | `taesd_decoder.onnx` (**9 오버랩 타일 + 코사인 페더링**) | **`167.37 MB` (-72.4%)** | **`1,103–1,466 ms` (1.45× 빠름)** | **0.00 MB** |
 
-- **WGSL 커널 랩 실측:** 순차 디스패치 한계 비용 **`8.0 µs/dispatch`** (Naive Sync `3,401 µs`, `425.1×` 왜곡) · **Fused `W4A16 + LoRA`** (`512×512`, `r=16`, `f16`) Unfused `57.10 ms` → Fused `33.92 ms` (**`1.68×` 가속**, 디스패치 `48 → 24`, 압축비 `3.20×`, CPU 수치 검증 **PASS**).
-- **OPFS `FileSystemSyncAccessHandle` 속도:** 쓰기 **`416.7 MB/s`** · 읽기 **`1,764.1 MB/s`**.
+- **WGSL 커널 랩 실측 (PC vs Android Adreno-7xx):**
+  - **로컬 PC (`RTX 2070 Max-Q`):** 순차 디스패치 한계 비용 **`8.0 µs/dispatch`** (Naive `3,401 µs`, `425.1×` 왜곡) · Fused `W4A16 + LoRA` (`512²`, `r=16`, `f16`) **`57.10 → 33.92 ms` (`1.68×` 가속)** · OPFS W `416.7` / R `1,764.1 MB/s`.
+  - **Android (`Qualcomm Adreno-7xx` · Chrome 156 Vulkan):** `f16/subgroups/ts` 전부 `ON`, `maxBufferSize=2.00 GB`, `maxStorageBufferBindingSize=128.00 MB`, `crossOriginIsolated=true`, OPFS W `170.6–183.7` / R `975.6–1,136.4 MB/s`, 순차 디스패치 한계 비용 **`6.11 µs/dispatch`** (Naive `2,563.5 µs`, `419.6×` 왜곡, 1000회 `7.875 ms`), Fused `W4A16 + LoRA` (`512²`, `r=16`, `f16`) **`16.94 → 13.61 ms` (`1.24×` 가속, `PASS`)**.
+
+### 3. 실기기 모바일 검증 결과 (Android `Adreno-7xx` Vulkan & 구형 iOS Safari)
+
+실제 스마트폰 브라우저에서 수집한 원본 JSON은 [`benchmarks/`](benchmarks/)에 보관되어 있습니다.
+
+| 워크로드 · 기기 | Policy A (Naive Shared Device) | Policy B (`device.destroy()`) | **Policy C (Ephemeral Worker + OPFS)** |
+| :--- | :---: | :---: | :---: |
+| **Android `Adreno-7xx` `4×16MB`** | Peak `80.33 MB` / **잔류 `64.33 MB`** (`3,133.1 ms`) | Peak **`32.00 MB` (-60.2%)** / 잔류 **`0.00 MB`** (**`856.7 ms`**) | Peak **`32.00 MB` (-60.2%)** / 잔류 **`0.00 MB`** (`2,827.8 ms`) |
+| **Android `Adreno-7xx` `4×32MB`** | Peak `160.58 MB` / **잔류 `128.58 MB`** (`2,337.0 ms`) | Peak **`64.00 MB` (-60.1%)** / 잔류 **`0.00 MB`** (**`1,073.8 ms`**) | Peak **`64.00 MB` (-60.1%)** / 잔류 **`0.00 MB`** (`2,411.2 ms`, A 대비 `+3.2%`) |
+| **구형 iOS Safari (저램 기기)** | `Queue Prompt` 실행 시 WebContent Jetsam 크래시 | — | iOS 전용 `cooldownMs=250ms` + 8 MB 경량 프록시 보호 패치 적용 |
+
+- **실기기 핵심 발견 ① — "Vocab-Binding Wall" (`maxStorageBufferBindingSize = 128 MB`):** Android `Adreno-7xx`에서 총 Peak가 더 작은 `Gemma 3 270M IT` (`262K` 대형 어휘 임베딩)는 단일 바인딩 상한(`128 MB`)으로 폴백된 반면, 어휘가 `49K`인 **`SmolLM2 360M q4f16`**은 실제 WebGPU 추론(`Peak 413.73 MB` → Policy C 종료 후 **`Residual 0.00 MB`**)을 완주했습니다. 이를 반영해 모바일 기본 SLM을 `SmolLM2-360M-Instruct-ONNX` / `SmolLM2-135M-Instruct-ONNX`로 자동 분기합니다.
+- **실기기 핵심 발견 ② — Adreno Vulkan `subgroups` + `MapAsyncStatus: 4` 대응:** Android Adreno에서 대형 `MatMulNBits` + `subgroups` 조합 시 `OrtRun()` 중 `GPUDevice` 유실(`MapAsyncStatus=4`)이 보고되어, Android/Adreno에서는 `subgroups` 비활성화 + `enableCpuMemArena: false` + 3단계 자동 복구(`WebGPU no-subgroups → WebGPU safe FP32 → WASM recovery`) 파이프라인을 내장했습니다.
 
 ---
 
