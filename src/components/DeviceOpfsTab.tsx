@@ -17,6 +17,7 @@ import {
   importLocalFileToOpfs,
   listOpfsFiles,
 } from '../engine/opfsStore';
+import { matchOpfsStageFiles } from '../engine/dagScheduler';
 
 interface Props {
   profile: HardwareProfile | null;
@@ -34,8 +35,24 @@ function fmtBytes(b: number | null | undefined): string {
 export const DeviceOpfsTab: React.FC<Props> = ({ profile, onRefreshProfile }) => {
   const [files, setFiles] = useState<OpfsFileEntry[]>([]);
   const [busyMsg, setBusyMsg] = useState<string | null>(null);
+  const [dragActive, setDragActive] = useState(false);
   const [remoteUrl, setRemoteUrl] = useState('');
   const [remoteFileName, setRemoteFileName] = useState('taesd_decoder.onnx');
+
+  const isLocalServer =
+    typeof window !== 'undefined' &&
+    /^(localhost|127\.0\.0\.1|192\.168\.|10\.|172\.)/.test(window.location.hostname);
+
+  const fileNames = files.map((f) => f.name);
+  const clipMatch = matchOpfsStageFiles(fileNames, 'clip');
+  const unetMatch = matchOpfsStageFiles(fileNames, 'unet');
+  const vaeMatch = matchOpfsStageFiles(fileNames, 'taesd').onnx
+    ? matchOpfsStageFiles(fileNames, 'taesd')
+    : matchOpfsStageFiles(fileNames, 'full_vae');
+  const hasTokenizer = fileNames.includes('clip_tokenizer.json');
+  const hasClipReady = Boolean(clipMatch.onnx && clipMatch.externals.length > 0);
+  const hasUnetReady = Boolean(unetMatch.onnx && unetMatch.externals.length > 0);
+  const hasVaeReady = Boolean(vaeMatch.onnx);
 
   const refreshFiles = async () => {
     const list = await listOpfsFiles();
@@ -46,28 +63,70 @@ export const DeviceOpfsTab: React.FC<Props> = ({ profile, onRefreshProfile }) =>
     void refreshFiles();
   }, []);
 
-  const handleLocalImport = async (ev: React.ChangeEvent<HTMLInputElement>) => {
-    const selected = ev.target.files;
-    if (!selected || selected.length === 0) return;
+  const importFileList = async (selected: File[]) => {
+    if (selected.length === 0) return;
+    // Allow users to Ctrl+A the entire webcomfy_export/ folder without storing PNG preview images
+    const modelFiles = selected.filter((f) => /\.(onnx|data|json|bin)$/i.test(f.name));
+    const skippedCount = selected.length - modelFiles.length;
+    if (modelFiles.length === 0) {
+      setBusyMsg('선택한 파일 중 모델 파일(.onnx / .onnx.data / .json)이 없습니다.');
+      return;
+    }
     try {
-      for (const file of Array.from(selected)) {
-        setBusyMsg(`OPFS 청크 스트리밍 저장 중: ${file.name}...`);
+      for (let i = 0; i < modelFiles.length; i++) {
+        const file = modelFiles[i];
+        setBusyMsg(`[${i + 1}/${modelFiles.length}] OPFS 청크 스트리밍 저장 중: ${file.name}...`);
         await importLocalFileToOpfs(file, file.name, 16 * 1024 * 1024, (written, total) => {
           const pct = Math.round((written / Math.max(1, total)) * 100);
-          setBusyMsg(`OPFS 저장 중: ${file.name} (${pct}%)`);
+          setBusyMsg(`[${i + 1}/${modelFiles.length}] OPFS 저장 중: ${file.name} (${pct}%)`);
         });
       }
-      setBusyMsg(`총 ${selected.length}개 파일이 OPFS에 영구 저장되었습니다.`);
+      const skipNote = skippedCount > 0 ? ` (비모델 ${skippedCount}개 제외)` : '';
+      setBusyMsg(`완료! 총 ${modelFiles.length}개 파일이 OPFS에 영구 저장되었습니다${skipNote}. 이제 Tab 1(DAG 스튜디오)에서 실사 생성을 실행하세요.`);
       await refreshFiles();
     } catch (err) {
       setBusyMsg(`임포트 실패: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const handleLocalImport = async (ev: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = ev.target.files ? Array.from(ev.target.files) : [];
+    try {
+      await importFileList(selected);
     } finally {
       ev.target.value = '';
     }
   };
 
+  const handleDropFiles = async (ev: React.DragEvent<HTMLLabelElement>) => {
+    ev.preventDefault();
+    setDragActive(false);
+    const dropped = Array.from(ev.dataTransfer.files || []);
+    await importFileList(dropped);
+  };
+
+  const handleRemoteUrlChange = (nextUrl: string) => {
+    setRemoteUrl(nextUrl);
+    try {
+      const cleaned = nextUrl.trim().split('?')[0];
+      const base = cleaned.split('/').pop();
+      if (base && /\.(onnx|data|json|bin)$/i.test(base)) {
+        setRemoteFileName(base);
+      }
+    } catch {
+      // Ignore invalid partial URL
+    }
+  };
+
   const handleRemoteDownload = async () => {
-    if (!remoteUrl.trim() || !remoteFileName.trim()) return;
+    if (!remoteUrl.trim()) {
+      setBusyMsg('다운로드할 HTTPS/Hugging Face URL을 먼저 입력해 주세요. PC/폰에 있는 6개 파일을 올리려면 왼쪽 점선 박스를 클릭하거나 파일을 드래그하세요.');
+      return;
+    }
+    if (!remoteFileName.trim()) {
+      setBusyMsg('OPFS에 저장할 파일명을 입력해 주세요 (예: unet_denoiser.onnx).');
+      return;
+    }
     try {
       setBusyMsg(`CORS 스트리밍 다운로드 → OPFS: ${remoteFileName}...`);
       await downloadUrlToOpfs(remoteUrl.trim(), remoteFileName.trim(), (loaded, total) => {
@@ -242,14 +301,20 @@ export const DeviceOpfsTab: React.FC<Props> = ({ profile, onRefreshProfile }) =>
               Colab 노트북(`colab/WebComfy_Colab_Export.ipynb`)에서 변환한 `clip.onnx`, `unet.onnx` + `.onnx.data`, `taesd.onnx` 파일을 로컬 임포트하거나 Hugging Face CORS URL에서 바로 OPFS로 스트리밍 캐시할 수 있습니다.
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleLoadLocalBundle}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-cyan-400 cursor-pointer"
-            >
-              <CloudDownload className="w-3.5 h-3.5" /> 로컬 SDXS 번들 원클릭 OPFS 로드
-            </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {isLocalServer ? (
+              <button
+                type="button"
+                onClick={handleLoadLocalBundle}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-cyan-400 cursor-pointer"
+              >
+                <CloudDownload className="w-3.5 h-3.5" /> 로컬 SDXS 번들 원클릭 OPFS 로드
+              </button>
+            ) : (
+              <span className="rounded-lg border border-cyan-500/30 bg-cyan-950/30 px-2.5 py-1 text-[11px] text-cyan-200">
+                GitHub Pages 모드 · 아래 왼쪽 박스에서 6개 파일 선택/드래그
+              </span>
+            )}
             {files.length > 0 && (
               <button
                 type="button"
@@ -262,15 +327,43 @@ export const DeviceOpfsTab: React.FC<Props> = ({ profile, onRefreshProfile }) =>
           </div>
         </div>
 
+        {/* 6-File Real Model Completeness Pills */}
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px] mono-num">
+          <span className={`px-2 py-0.5 rounded-md border ${hasTokenizer ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'bg-slate-900 border-slate-700 text-slate-400'}`}>
+            Tokenizer: {hasTokenizer ? 'READY' : '미적재'}
+          </span>
+          <span className={`px-2 py-0.5 rounded-md border ${hasClipReady ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'bg-slate-900 border-slate-700 text-slate-400'}`}>
+            CLIP (.onnx+.data): {hasClipReady ? 'READY' : '미적재'}
+          </span>
+          <span className={`px-2 py-0.5 rounded-md border ${hasUnetReady ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'bg-slate-900 border-slate-700 text-slate-400'}`}>
+            UNet (.onnx+.data): {hasUnetReady ? 'READY' : '미적재'}
+          </span>
+          <span className={`px-2 py-0.5 rounded-md border ${hasVaeReady ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'bg-slate-900 border-slate-700 text-slate-400'}`}>
+            VAE (taesd): {hasVaeReady ? 'READY' : '미적재'}
+          </span>
+        </div>
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {/* Local Drag/Pick Import */}
-          <label className="rounded-xl border border-dashed border-cyan-500/40 bg-slate-950/70 p-3.5 flex flex-col items-center justify-center text-center cursor-pointer hover:border-cyan-400">
+          <label
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragActive(true);
+            }}
+            onDragLeave={() => setDragActive(false)}
+            onDrop={handleDropFiles}
+            className={`rounded-xl border-2 border-dashed p-3.5 flex flex-col items-center justify-center text-center cursor-pointer transition ${
+              dragActive
+                ? 'border-cyan-300 bg-cyan-950/40'
+                : 'border-cyan-500/50 bg-slate-950/70 hover:border-cyan-400 hover:bg-slate-900/70'
+            }`}
+          >
             <Upload className="w-5 h-5 text-cyan-400 mb-1.5" />
-            <span className="text-xs font-medium text-slate-200">
-              로컬 `.onnx` / `.onnx.data` 샤드 파일 선택 (16MB 청크 스트리밍)
+            <span className="text-xs font-semibold text-cyan-200">
+              여기를 클릭하거나 6개 모델 파일을 드래그해서 넣기 (16MB 청크 스트리밍)
             </span>
-            <span className="text-[11px] text-slate-500 mt-0.5">
-              JS 힙 메모리 폭증 없이 OPFS 디스크에 직기록
+            <span className="text-[11px] text-slate-400 mt-1">
+              <code>clip_tokenizer.json</code> · <code>clip_*</code> · <code>unet_*</code> · <code>taesd_decoder.onnx</code> (Ctrl+A 전체 선택 가능)
             </span>
             <input type="file" multiple className="hidden" onChange={handleLocalImport} />
           </label>
@@ -279,19 +372,19 @@ export const DeviceOpfsTab: React.FC<Props> = ({ profile, onRefreshProfile }) =>
           <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 space-y-2 text-xs">
             <div className="font-medium text-slate-200 flex items-center gap-1.5">
               <CloudDownload className="w-4 h-4 text-emerald-400" />
-              Hugging Face / HTTPS URL → OPFS 직접 스트리밍
+              Hugging Face / HTTPS URL → OPFS 직접 스트리밍 (URL 입력 필수)
             </div>
             <input
               type="url"
-              placeholder="https://huggingface.co/<user>/<repo>/resolve/main/taesd_decoder.onnx"
+              placeholder="직접 다운로드할 https://... URL을 붙여넣으세요"
               value={remoteUrl}
-              onChange={(e) => setRemoteUrl(e.target.value)}
+              onChange={(e) => handleRemoteUrlChange(e.target.value)}
               className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-slate-100"
             />
             <div className="flex gap-2">
               <input
                 type="text"
-                placeholder="OPFS 저장 파일명 (예: unet.onnx)"
+                placeholder="OPFS 저장 파일명 (예: unet_denoiser.onnx)"
                 value={remoteFileName}
                 onChange={(e) => setRemoteFileName(e.target.value)}
                 className="flex-1 rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 mono-num text-slate-100"
@@ -299,7 +392,11 @@ export const DeviceOpfsTab: React.FC<Props> = ({ profile, onRefreshProfile }) =>
               <button
                 type="button"
                 onClick={handleRemoteDownload}
-                className="rounded-lg bg-emerald-500 px-3 py-1.5 font-semibold text-slate-950 hover:bg-emerald-400 cursor-pointer"
+                className={`rounded-lg px-3 py-1.5 font-semibold cursor-pointer ${
+                  remoteUrl.trim()
+                    ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                    : 'bg-slate-800 text-slate-400 hover:bg-slate-700'
+                }`}
               >
                 스트리밍 저장
               </button>
