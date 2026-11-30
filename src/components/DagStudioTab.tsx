@@ -3,6 +3,7 @@ import {
   ArrowRight,
   CheckCircle2,
   Cpu,
+  Dices,
   Download,
   Layers,
   Play,
@@ -69,10 +70,17 @@ export const DagStudioTab: React.FC = () => {
   });
 
   const [running, setRunning] = useState(false);
+  const [seedText, setSeedText] = useState('42');
   const [nodes, setNodes] = useState<DagNodeStatus[]>([]);
   const [timeline, setTimeline] = useState<VramTelemetrySample[]>([]);
   const [summary, setSummary] = useState<DagRunSummary | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const applySeed = (nextSeed: number) => {
+    const safeSeed = Math.max(0, Math.min(2147483647, Math.trunc(nextSeed)));
+    setSeedText(String(safeSeed));
+    setConfig((c) => ({ ...c, seed: safeSeed }));
+  };
 
   const runDag = async (overrideCfg?: DagRunConfig) => {
     const activeCfg = overrideCfg || config;
@@ -96,6 +104,7 @@ export const DagStudioTab: React.FC = () => {
   const rerunWithNewSeed = () => {
     const nextSeed = Math.floor(Math.random() * 999999);
     const nextCfg = { ...config, seed: nextSeed };
+    setSeedText(String(nextSeed));
     setConfig(nextCfg);
     void runDag(nextCfg);
   };
@@ -191,9 +200,45 @@ export const DagStudioTab: React.FC = () => {
         {/* Controls Panel */}
         <div className="lg:col-span-5 glass-panel rounded-2xl p-4 space-y-3">
           <div>
-            <div className="flex items-center justify-between gap-2 mb-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
               <label className="text-xs font-medium text-slate-300">프롬프트 (Prompt)</label>
-              <span className="text-[11px] mono-num text-slate-400">Seed: {config.seed}</span>
+              <div className="flex items-center gap-1.5">
+                <label className="inline-flex items-center gap-1.5 rounded-lg bg-slate-950 border border-slate-700 px-2 py-0.5 text-[11px] mono-num text-slate-300">
+                  <span className="text-slate-400">Seed</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    aria-label="Seed"
+                    disabled={running}
+                    value={seedText}
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/[^0-9]/g, '').slice(0, 10);
+                      setSeedText(digits);
+                      if (digits !== '') {
+                        const parsed = Math.min(2147483647, Number(digits));
+                        setConfig((c) => ({ ...c, seed: parsed }));
+                      }
+                    }}
+                    onBlur={() => {
+                      if (seedText === '') {
+                        applySeed(config.seed);
+                      }
+                    }}
+                    className="w-20 bg-transparent text-right text-cyan-200 focus:outline-none"
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={running}
+                  onClick={() => applySeed(Math.floor(Math.random() * 999999))}
+                  title="랜덤 시드 뽑기 (실행 안 함)"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] text-slate-300 hover:border-cyan-400/60 hover:text-cyan-200 disabled:opacity-50 cursor-pointer"
+                >
+                  <Dices className="w-3.5 h-3.5" />
+                  랜덤
+                </button>
+              </div>
             </div>
             <textarea
               rows={3}
@@ -208,7 +253,10 @@ export const DagStudioTab: React.FC = () => {
                   key={preset.label}
                   type="button"
                   disabled={running}
-                  onClick={() => setConfig((c) => ({ ...c, prompt: preset.prompt, seed: preset.seed }))}
+                  onClick={() => {
+                    setSeedText(String(preset.seed));
+                    setConfig((c) => ({ ...c, prompt: preset.prompt, seed: preset.seed }));
+                  }}
                   className="rounded-lg border border-slate-700/90 bg-slate-900/80 px-2 py-0.5 text-[11px] text-slate-300 hover:border-cyan-400/60 hover:text-cyan-200 disabled:opacity-50 cursor-pointer"
                 >
                   {preset.label}
