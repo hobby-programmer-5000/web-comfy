@@ -18,6 +18,12 @@ import {
   listOpfsFiles,
 } from '../engine/opfsStore';
 import { matchOpfsStageFiles } from '../engine/dagScheduler';
+import {
+  DEFAULT_HF_SDXS_BASE_URL,
+  DEFAULT_HF_SDXS_REPO,
+  DEFAULT_HF_SDXS_REPO_URL,
+  downloadSdxsBundleToOpfs,
+} from '../engine/hfBundleLoader';
 
 interface Props {
   profile: HardwareProfile | null;
@@ -35,6 +41,7 @@ function fmtBytes(b: number | null | undefined): string {
 export const DeviceOpfsTab: React.FC<Props> = ({ profile, onRefreshProfile }) => {
   const [files, setFiles] = useState<OpfsFileEntry[]>([]);
   const [busyMsg, setBusyMsg] = useState<string | null>(null);
+  const [hfBusy, setHfBusy] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [remoteUrl, setRemoteUrl] = useState('');
   const [remoteFileName, setRemoteFileName] = useState('taesd_decoder.onnx');
@@ -149,6 +156,23 @@ export const DeviceOpfsTab: React.FC<Props> = ({ profile, onRefreshProfile }) =>
     const removed = await clearOpfsStore();
     setBusyMsg(`OPFS 모델 캐시 ${removed}개 삭제 완료`);
     await refreshFiles();
+  };
+
+  const handleDownloadHfBundle = async () => {
+    setHfBusy(true);
+    try {
+      const res = await downloadSdxsBundleToOpfs(DEFAULT_HF_SDXS_BASE_URL, (p) => {
+        setBusyMsg(p.statusText);
+      });
+      setBusyMsg(
+        `완료! Hugging Face (${DEFAULT_HF_SDXS_REPO})에서 ${res.downloaded}개 다운로드 · ${res.skipped}개 캐시 재사용 완료. 이제 Tab 1(DAG 스튜디오)에서 512×512 실사를 생성하세요.`,
+      );
+      await refreshFiles();
+    } catch (err) {
+      setBusyMsg(`Hugging Face 번들 다운로드 실패: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setHfBusy(false);
+    }
   };
 
   const handleLoadLocalBundle = async () => {
@@ -297,29 +321,49 @@ export const DeviceOpfsTab: React.FC<Props> = ({ profile, onRefreshProfile }) =>
               <HardDrive className="w-4 h-4 text-emerald-400" />
               OPFS 온디바이스 모델 샤드 저장소 (`webcomfy-models/`)
             </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Colab 노트북(`colab/WebComfy_Colab_Export.ipynb`)에서 변환한 `clip.onnx`, `unet.onnx` + `.onnx.data`, `taesd.onnx` 파일을 로컬 임포트하거나 Hugging Face CORS URL에서 바로 OPFS로 스트리밍 캐시할 수 있습니다.
+            <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
+              이 사이트(GitHub Pages)는 692 MB 서드파티 모델 가중치를 직접 저장하지 않습니다. 실사 생성을 위해{' '}
+              <strong className="text-slate-200">
+                Hugging Face Hub (
+                <a
+                  href={DEFAULT_HF_SDXS_REPO_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-cyan-300 underline hover:text-cyan-200"
+                >
+                  {DEFAULT_HF_SDXS_REPO}
+                </a>
+                , CreativeML Open RAIL++-M)
+              </strong>
+              에서 1회 원클릭 다운로드하여 브라우저 OPFS에 영구 캐시하거나, Colab/로컬에서 직접 변환한 파일을 아래에서 업로드(선택/드래그)해 사용할 수 있습니다.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {isLocalServer ? (
+            <button
+              type="button"
+              disabled={hfBusy}
+              onClick={handleDownloadHfBundle}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-400 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-cyan-300 disabled:opacity-50 cursor-pointer"
+            >
+              <CloudDownload className="w-3.5 h-3.5" />
+              {hfBusy ? 'Hugging Face 다운로드 중...' : 'Hugging Face에서 SDXS 실사 모델 받기 (692 MB)'}
+            </button>
+            {isLocalServer && (
               <button
                 type="button"
+                disabled={hfBusy}
                 onClick={handleLoadLocalBundle}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-cyan-400 cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/50 bg-cyan-500/15 px-3 py-1.5 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/25 disabled:opacity-50 cursor-pointer"
               >
-                <CloudDownload className="w-3.5 h-3.5" /> 로컬 SDXS 번들 원클릭 OPFS 로드
+                <CloudDownload className="w-3.5 h-3.5" /> 로컬 서버(/local-models/) 원클릭 로드
               </button>
-            ) : (
-              <span className="rounded-lg border border-cyan-500/30 bg-cyan-950/30 px-2.5 py-1 text-[11px] text-cyan-200">
-                GitHub Pages 모드 · 아래 왼쪽 박스에서 6개 파일 선택/드래그
-              </span>
             )}
             {files.length > 0 && (
               <button
                 type="button"
+                disabled={hfBusy}
                 onClick={handleClearAll}
-                className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1.5 text-xs text-rose-300 hover:bg-rose-500/20 cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1.5 text-xs text-rose-300 hover:bg-rose-500/20 disabled:opacity-50 cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" /> 전체 비우기
               </button>

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
+  CloudDownload,
   Cpu,
   Dices,
   Download,
@@ -21,6 +22,12 @@ import type {
   VramTelemetrySample,
 } from '../types/webcomfy';
 import { clearDagArtifactCache, executeWebComfyDag, matchOpfsStageFiles } from '../engine/dagScheduler';
+import {
+  DEFAULT_HF_SDXS_BASE_URL,
+  DEFAULT_HF_SDXS_REPO,
+  DEFAULT_HF_SDXS_REPO_URL,
+  downloadSdxsBundleToOpfs,
+} from '../engine/hfBundleLoader';
 import { listOpfsFiles } from '../engine/opfsStore';
 import { VramTimelineChart } from './VramTimelineChart';
 
@@ -113,6 +120,9 @@ export const DagStudioTab: React.FC<DagStudioTabProps> = ({ profile }) => {
   const selectedSlmMeta = VERIFIED_SLM_MODELS.find((m) => m.id === config.slmModelId);
 
   const [running, setRunning] = useState(false);
+  const [downloadingHf, setDownloadingHf] = useState(false);
+  const [hfDownloadText, setHfDownloadText] = useState<string | null>(null);
+  const [hfDownloadPct, setHfDownloadPct] = useState<number>(0);
   const [seedText, setSeedText] = useState('42');
   const [opfsStatus, setOpfsStatus] = useState<{
     checked: boolean;
@@ -126,28 +136,49 @@ export const DagStudioTab: React.FC<DagStudioTabProps> = ({ profile }) => {
   const [summary, setSummary] = useState<DagRunSummary | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const refreshOpfsStatus = async () => {
+    const files = await listOpfsFiles();
+    const names = files.map((f) => f.name);
+    const clip = matchOpfsStageFiles(names, 'clip');
+    const unet = matchOpfsStageFiles(names, 'unet');
+    const vae = matchOpfsStageFiles(names, 'taesd').onnx ? matchOpfsStageFiles(names, 'taesd') : matchOpfsStageFiles(names, 'full_vae');
+    setOpfsStatus({
+      checked: true,
+      hasClip: Boolean(clip.onnx && clip.externals.length > 0),
+      hasUnet: Boolean(unet.onnx && unet.externals.length > 0),
+      hasVae: Boolean(vae.onnx),
+      hasTokenizer: names.includes('clip_tokenizer.json'),
+    });
+  };
+
   useEffect(() => {
-    let active = true;
-    const refreshOpfs = async () => {
-      const files = await listOpfsFiles();
-      if (!active) return;
-      const names = files.map((f) => f.name);
-      const clip = matchOpfsStageFiles(names, 'clip');
-      const unet = matchOpfsStageFiles(names, 'unet');
-      const vae = matchOpfsStageFiles(names, 'taesd').onnx ? matchOpfsStageFiles(names, 'taesd') : matchOpfsStageFiles(names, 'full_vae');
-      setOpfsStatus({
-        checked: true,
-        hasClip: Boolean(clip.onnx && clip.externals.length > 0),
-        hasUnet: Boolean(unet.onnx && unet.externals.length > 0),
-        hasVae: Boolean(vae.onnx),
-        hasTokenizer: names.includes('clip_tokenizer.json'),
-      });
-    };
-    void refreshOpfs();
-    return () => {
-      active = false;
-    };
+    void refreshOpfsStatus();
   }, []);
+
+  const handleOneClickHfDownload = async () => {
+    setDownloadingHf(true);
+    setErrorMsg(null);
+    setHfDownloadPct(0);
+    setHfDownloadText('Hugging Face Hub 연결 중...');
+    try {
+      const res = await downloadSdxsBundleToOpfs(DEFAULT_HF_SDXS_BASE_URL, (p) => {
+        setHfDownloadText(p.statusText);
+        const fileFrac = p.totalBytes ? Math.min(1, p.loadedBytes / p.totalBytes) : 0;
+        const overall = Math.round(((p.fileIndex - 1 + fileFrac) / Math.max(1, p.totalFiles)) * 100);
+        setHfDownloadPct(overall);
+      });
+      clearDagArtifactCache();
+      await refreshOpfsStatus();
+      setHfDownloadPct(100);
+      setHfDownloadText(
+        `완료! ${res.modelName} (${res.downloaded}개 다운로드 · ${res.skipped}개 캐시 재사용) OPFS 적재 완료 — 이제 Queue Prompt로 512×512 실사를 생성하세요.`,
+      );
+    } catch (err) {
+      setErrorMsg(`Hugging Face 모델 다운로드 실패: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setDownloadingHf(false);
+    }
+  };
 
   const applySeed = (nextSeed: number) => {
     const safeSeed = Math.max(0, Math.min(2147483647, Math.trunc(nextSeed)));
@@ -231,25 +262,75 @@ export const DagStudioTab: React.FC<DagStudioTabProps> = ({ profile }) => {
         {/* OPFS Real Model Readiness Banner */}
         {opfsStatus.checked && (
           <div
-            className={`mb-3 rounded-xl border px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2 ${
+            className={`mb-3 rounded-xl border px-3 py-2.5 text-xs space-y-2 ${
               opfsStatus.hasClip && opfsStatus.hasUnet && opfsStatus.hasVae
                 ? 'bg-emerald-950/35 border-emerald-500/40 text-emerald-200'
                 : 'bg-amber-950/35 border-amber-500/40 text-amber-200'
             }`}
           >
             {opfsStatus.hasClip && opfsStatus.hasUnet && opfsStatus.hasVae ? (
-              <span>
-                <strong>실사 모델 OPFS 준비 완료:</strong> CLIP · UNet · VAE{opfsStatus.hasTokenizer ? ' · Tokenizer' : ''} 적재됨 — 바로 512×512 실사 생성이 실행됩니다.
-              </span>
-            ) : (
-              <span>
-                <strong>현재 주소 OPFS에 실사 가중치 미적재 (모자이크 프록시 모드):</strong>{' '}
-                실사 이미지를 생성하려면 <strong>기기 · OPFS</strong> 탭에서 6개 파일(<code>clip_*</code>, <code>unet_*</code>, <code>taesd_decoder.onnx</code>)을 먼저 적재하세요.
-                {' '}
-                <span className="mono-num text-[11px] opacity-80">
-                  [CLIP:{opfsStatus.hasClip ? 'OK' : '없음'} · UNet:{opfsStatus.hasUnet ? 'OK' : '없음'} · VAE:{opfsStatus.hasVae ? 'OK' : '없음'}]
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  <strong>실사 모델 OPFS 준비 완료:</strong> CLIP · UNet · VAE{opfsStatus.hasTokenizer ? ' · Tokenizer' : ''} 브라우저 로컬 캐시 적재됨 — 바로 512×512 실사 생성이 실행됩니다.
                 </span>
-              </span>
+                <span className="text-[11px] text-emerald-300/80">
+                  출처: Hugging Face{' '}
+                  <a
+                    href={DEFAULT_HF_SDXS_REPO_URL}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline hover:text-emerald-200"
+                  >
+                    {DEFAULT_HF_SDXS_REPO}
+                  </a>{' '}
+                  (Open RAIL++-M)
+                </span>
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="space-y-1 flex-1 min-w-[240px]">
+                    <div>
+                      <strong>실사 생성 안내 (Hugging Face Hub 원격 모델 1회 다운로드 필요):</strong>{' '}
+                      <span className="mono-num text-[11px] opacity-90">
+                        [CLIP:{opfsStatus.hasClip ? 'OK' : '없음'} · UNet:{opfsStatus.hasUnet ? 'OK' : '없음'} · VAE:{opfsStatus.hasVae ? 'OK' : '없음'}]
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-amber-200/85 leading-relaxed">
+                      이 웹앱은 서드파티 대형 가중치를 Git 저장소에 포함하지 않습니다. 우측 버튼으로{' '}
+                      <a
+                        href={DEFAULT_HF_SDXS_REPO_URL}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="underline font-medium text-amber-100 hover:text-white"
+                      >
+                        Hugging Face ({DEFAULT_HF_SDXS_REPO})
+                      </a>
+                      에서 <strong>SDXS-512-0.9 q4f16 (~692 MB, CreativeML Open RAIL++-M)</strong>을 브라우저 OPFS로 1회 받아 캐시하면, 이후 새로고침해도 512×512 실사가 바로 생성됩니다. *(직접 변환한 파일·커스텀 HF 업로드도 <strong>기기 · OPFS</strong> 탭에서 지원합니다.)*
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={downloadingHf || running}
+                    onClick={handleOneClickHfDownload}
+                    className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-cyan-400 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-cyan-300 disabled:opacity-50 cursor-pointer shadow-md shadow-cyan-500/20"
+                  >
+                    <CloudDownload className="w-4 h-4" />
+                    {downloadingHf ? `다운로드 중 (${hfDownloadPct}%)` : 'Hugging Face에서 실사 모델 받기 (692 MB)'}
+                  </button>
+                </div>
+                {hfDownloadText && (
+                  <div className="space-y-1">
+                    <div className="h-1.5 w-full rounded-full bg-slate-900 overflow-hidden">
+                      <div
+                        className="h-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-200"
+                        style={{ width: `${hfDownloadPct}%` }}
+                      />
+                    </div>
+                    <div className="text-[11px] mono-num text-cyan-200">{hfDownloadText}</div>
+                  </div>
+                )}
+              </>
             )}
           </div>
         )}
