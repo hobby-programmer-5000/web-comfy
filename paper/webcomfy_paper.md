@@ -1,6 +1,6 @@
 # WebComfy Mobile: Zero-Leak Ephemeral-Worker Orchestration and Self-Healing Numerical Guards for In-Browser Mobile Diffusion DAGs
 
-**Authors:** `hobby-programmer-5000` (Independent Researcher & Project Lead) and `antigravity-bot` (AI Research & Engineering Partner)  
+**Author:** `hobby-programmer-5000` (Independent Researcher)  
 **Date:** November 2026  
 **Live Demo:** <https://hobby-programmer-5000.github.io/web-comfy/>  
 **Source Code & Benchmarks:** <https://github.com/hobby-programmer-5000/web-comfy>  
@@ -193,6 +193,12 @@ Confirming Maczan (2026b), naive per-dispatch sync distorts latency by **419.6×
 ## 7. Conclusion
 
 WebComfy Mobile demonstrates that zero-install, photorealistic 512×512 multi-stage diffusion DAGs are practical inside consumer mobile web browsers when orchestration explicitly counters runtime buffer leaks, single-tensor WebGPU binding walls, and silent driver corruption. Policy C ephemeral Workers eliminate GPU retention to 0.00 MiB (-60.1% to -77.8% peak), 9-tile raised-cosine TAESD cuts decode VRAM by 72.4% at 36.06 dB PSNR / 0.9883 SSIM, and our $O(1)$ Causal-BOS Guard catches 100% of `LayerNorm`-masked mobile `MatMulNBits` faults with 0% false positives—delivering verified on-device photoreal generation inside Android Chrome in 28.7 s at 167.37 MiB peak GPU VRAM.
+
+---
+
+## Acknowledgments and AI Usage Disclosure
+
+In accordance with transparent open-science and authorship standards (COPE), the sole human author (`hobby-programmer-5000`) directed the research objectives, experimental priorities, real-device smartphone testing, and final verification of all claims. Software implementation, quantization pipelines, quantitative benchmark scripts, literature verification, and manuscript drafting were developed collaboratively with AI engineering assistance from Google Antigravity (`antigravity-bot`). All reported numbers, hardware telemetry, and bibliographic references were empirically executed and verified against raw logs and primary sources.
 
 ---
 

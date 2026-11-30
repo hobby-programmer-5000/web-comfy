@@ -1,0 +1,31 @@
+cff-version: 1.2.0
+title: "WebComfy Mobile: Zero-Leak Ephemeral-Worker Orchestration and Self-Healing Numerical Guards for In-Browser Mobile Diffusion DAGs"
+message: "If you use WebComfy Mobile, its benchmark traces, or the technical report in your research, please cite it using the metadata below."
+type: software
+authors:
+  - name: "hobby-programmer-5000"
+    website: "https://github.com/hobby-programmer-5000"
+repository-code: "https://github.com/hobby-programmer-5000/web-comfy"
+url: "https://hobby-programmer-5000.github.io/web-comfy/"
+abstract: "WebComfy Mobile is an open-source, zero-install browser WebGPU DAG memory orchestrator and empirical research lab for running multi-stage generative AI workflows (SLM -> OpenCLIP -> 1-step SDXS-512-0.9 UNet -> 9-tile raised-cosine TAESD) inside desktop and mobile web browsers. It introduces Policy C ephemeral Dedicated Worker isolation (-60.1% to -77.8% peak GPU memory, 0.00 MiB residual VRAM), empirically characterizes the mobile 128 MiB Vocab-Binding Wall on Qualcomm Adreno-7xx, and introduces an O(1) prompt-invariant Causal-BOS Cosine Guard (0.0% FPR, 100.0% TPR) against LayerNorm-masked 4-bit MatMulNBits driver corruption."
+keywords:
+  - "WebGPU"
+  - "Mobile AI"
+  - "Diffusion Models"
+  - "ONNX Runtime Web"
+  - "Memory Orchestration"
+  - "OPFS"
+  - "Small Language Models"
+  - "ComfyUI"
+license: "Apache-2.0"
+version: "1.0.0"
+date-released: "2026-11-30"
+preferred-citation:
+  type: report
+  title: "WebComfy Mobile: Zero-Leak Ephemeral-Worker Orchestration and Self-Healing Numerical Guards for In-Browser Mobile Diffusion DAGs"
+  authors:
+    - name: "hobby-programmer-5000"
+      website: "https://github.com/hobby-programmer-5000"
+  year: 2026
+  month: 11
+  url: "https://github.com/hobby-programmer-5000/web-comfy/blob/main/paper/webcomfy_paper.md"

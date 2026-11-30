@@ -28,7 +28,7 @@
 \title{\textbf{WebComfy Mobile: Zero-Leak Ephemeral-Worker Orchestration and Self-Healing Numerical Guards for In-Browser Mobile Diffusion DAGs}}
 
 \author{
-  \textbf{hobby-programmer-5000}\thanks{Independent Researcher and Project Lead. Live Demo: \url{https://hobby-programmer-5000.github.io/web-comfy/}. Source Code: \url{https://github.com/hobby-programmer-5000/web-comfy}. Quantized ONNX Weights: \url{https://huggingface.co/shin91/sdxs-512-0.9-webcomfy-q4f16}.} \quad and \quad \textbf{antigravity-bot}\thanks{AI Research and Engineering Co-Author (Google Antigravity). All experiments, real-device measurements, code implementations, and citations were empirically executed and independently verified.}
+  \textbf{hobby-programmer-5000}\thanks{Independent Researcher. GitHub: \url{https://github.com/hobby-programmer-5000/web-comfy}. Live Demo: \url{https://hobby-programmer-5000.github.io/web-comfy/}. Quantized ONNX Weights: \url{https://huggingface.co/shin91/sdxs-512-0.9-webcomfy-q4f16}.}
 }
 
 \date{November 2026}
@@ -288,6 +288,9 @@ Our real-device mobile measurements cover a flagship Qualcomm Adreno-7xx Android
 \label{sec:conclusion}
 
 We presented \textbf{WebComfy Mobile}, demonstrating that zero-install, photorealistic 512$\times$512 multi-stage diffusion pipelines can run reliably inside consumer mobile web browsers when orchestration explicitly accounts for runtime memory retention, single-tensor WebGPU binding walls, and silent mobile driver corruption. Policy~C ephemeral Worker isolation eliminates \texttt{onnxruntime-web} GPU buffer leakage to 0.00\,MiB while cutting peak VRAM by 60.1\%--77.8\%; 9-tile raised-cosine TAESD slashes decode VRAM by 72.4\% at 36.06\,dB PSNR / 0.9883 SSIM; and our $O(1)$ prompt-invariant Causal-BOS Guard achieves 100\% detection of \texttt{LayerNorm}-masked mobile \texttt{MatMulNBits} faults with 0\% false positives, enabling verified on-device 512$\times$512 photoreal generation inside Android Chrome in 28.7\,s at 167.37\,MiB peak GPU VRAM. All source code, benchmark JSON traces, evaluation scripts, and quantized ONNX bundles are publicly available for reproducible research.
+
+\section*{Acknowledgments and AI Usage Disclosure}
+In accordance with transparent open-science and authorship standards (COPE), the sole human author (\texttt{hobby-programmer-5000}) directed the research objectives, experimental priorities, real-device smartphone testing, and final verification of all claims. Software implementation, quantization pipelines, quantitative benchmark scripts, literature verification, and manuscript drafting were developed collaboratively with AI engineering assistance from Google Antigravity (\texttt{antigravity-bot}). All reported numbers, hardware telemetry, and bibliographic references were empirically executed and checked against raw logs and primary sources.
 
 \bibliographystyle{plain}
 \bibliography{references}

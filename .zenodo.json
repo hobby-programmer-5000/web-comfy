@@ -1,0 +1,36 @@
+{
+  "title": "WebComfy Mobile: Zero-Leak Ephemeral-Worker Orchestration and Self-Healing Numerical Guards for In-Browser Mobile Diffusion DAGs",
+  "upload_type": "software",
+  "access_right": "open",
+  "license": "Apache-2.0",
+  "creators": [
+    {
+      "name": "hobby-programmer-5000",
+      "affiliation": "Independent Researcher"
+    }
+  ],
+  "description": "<p><strong>WebComfy Mobile</strong> is an open-source, zero-install browser WebGPU Directed Acyclic Graph (DAG) memory orchestrator, technical report, and empirical benchmark lab for running heterogeneous 4-network generative workflows (SLM &rarr; OpenCLIP-ViT-H &rarr; 1-step SDXS-512-0.9 UNet &rarr; 9-tile raised-cosine TAESD) inside consumer desktop and mobile web browsers.</p><p>Key archived contributions include: (1) Policy C ephemeral Dedicated Web Worker + OPFS isolation (-60.1% to -77.8% peak GPU memory, 0.00 MiB inter-stage residual VRAM across desktop RTX 2070 Max-Q and real Android Qualcomm Adreno-7xx Chrome 156 Vulkan); (2) empirical characterization of the 128 MiB mobile WebGPU Vocab-Binding Wall and 36-run 3-SLM RLAIF guardrail study; (3) an O(1) prompt-invariant Causal-BOS Cosine Guard (0.0% FPR across 30 prompts, 100.0% TPR against 1,000 LayerNorm-masked faults) enabling verified 512&times;512 photoreal on-device generation inside Android Chrome in 28.7 s at 167.37 MiB peak GPU memory; (4) 9-tile raised-cosine TAESD decoding (-72.4% VRAM, 1.45&times; speedup, 36.06 dB PSNR, 0.9883 SSIM); and (5) mobile-safe (&le;6 storage buffers) fused W4A16+LoRA WGSL kernels (1.68&times; PC, 1.24&times; Adreno-7xx).</p><p>AI Usage Disclosure: Engineering, benchmark scripting, literature verification, and manuscript drafting were conducted with AI research assistance from Google Antigravity (<code>antigravity-bot</code>) under the direction and real-device verification of the human author (<code>hobby-programmer-5000</code>).</p>",
+  "keywords": [
+    "WebGPU",
+    "Mobile Browser Inference",
+    "Latent Diffusion",
+    "ONNX Runtime Web",
+    "Memory Orchestration",
+    "OPFS",
+    "Small Language Models",
+    "WGSL",
+    "Edge AI"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "https://hobby-programmer-5000.github.io/web-comfy/",
+      "relation": "isSupplementedBy",
+      "resource_type": "software"
+    },
+    {
+      "identifier": "https://github.com/hobby-programmer-5000/web-comfy/blob/main/paper/webcomfy_paper.md",
+      "relation": "isDocumentedBy",
+      "resource_type": "publication-technicalnote"
+    }
+  ]
+}
