@@ -2,6 +2,7 @@
 
 **Author:** `hobby-programmer-5000` (Independent Researcher)  
 **Date:** November 2026  
+**DOI (Zenodo):** <https://doi.org/10.5281/zenodo.24689121> (Concept DOI: `10.5281/zenodo.24689120`)  
 **Live Demo:** <https://hobby-programmer-5000.github.io/web-comfy/>  
 **Source Code & Benchmarks:** <https://github.com/hobby-programmer-5000/web-comfy>  
 **Quantized ONNX Weights (Hugging Face Hub):** <https://huggingface.co/shin91/sdxs-512-0.9-webcomfy-q4f16>  

@@ -1,5 +1,6 @@
 # WebComfy Mobile — 모바일 브라우저 WebGPU DAG 메모리 오케스트레이터 & SLM/Diffusion 최적화 랩
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24689121.svg)](https://doi.org/10.5281/zenodo.24689121)
 [![Live Demo](https://img.shields.io/badge/GitHub%20Pages-Live%20Demo-10b981?style=flat-square)](https://hobby-programmer-5000.github.io/web-comfy/)
 [![Code License](https://img.shields.io/badge/Code-Apache%202.0-3b82f6?style=flat-square)](LICENSE)
 [![Third-Party Models](https://img.shields.io/badge/Models-Open%20RAIL%2B%2B%20%2F%20Gemma%20%2F%20MIT-f59e0b?style=flat-square)](THIRD_PARTY_LICENSES.md)
@@ -136,6 +137,25 @@ npm run serve:docs   # docs/ 및 /local-models/ 로컬 미리보기 (http://127.
 - Allal et al. (2025). *SmolLM2: When Smol Goes Big — Data-Centric Training of a Small Language Model* (`arXiv:2502.02737`).
 - Wang et al. (2004). *Image Quality Assessment: From Error Visibility to Structural Similarity*. IEEE TIP, 13(4):600–612. DOI: `10.1109/TIP.2003.819861`.
 - ONNX Runtime WebGPU EP Memory Reclamation Issues: `microsoft/onnxruntime` `#34237`, `#21673`, `#33751`.
+
+---
+
+## 인용 (Citation)
+
+```bibtex
+@software{hobbyprogrammer5000_2026_webcomfy,
+  author       = {hobby-programmer-5000},
+  title        = {{WebComfy Mobile: Zero-Leak Ephemeral-Worker Orchestration and Self-Healing Numerical Guards for In-Browser Mobile Diffusion DAGs}},
+  month        = nov,
+  year         = 2026,
+  publisher    = {Zenodo},
+  version      = {v1.0.0},
+  doi          = {10.5281/zenodo.24689121},
+  url          = {https://doi.org/10.5281/zenodo.24689121}
+}
+```
+
+- **Zenodo 영구 DOI:** [`10.5281/zenodo.24689121`](https://doi.org/10.5281/zenodo.24689121) (Concept DOI: [`10.5281/zenodo.24689120`](https://doi.org/10.5281/zenodo.24689120))
 
 ---
 
