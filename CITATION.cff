@@ -18,16 +18,16 @@ keywords:
   - "Small Language Models"
   - "ComfyUI"
 license: "Apache-2.0"
-version: "1.0.0"
+version: "1.0.1"
 date-released: "2026-11-30"
-doi: "10.5281/zenodo.24689121"
+doi: "10.5281/zenodo.24689120"
 identifiers:
+  - type: doi
+    value: "10.5281/zenodo.24689120"
+    description: "Zenodo concept DOI (always resolves to latest release)"
   - type: doi
     value: "10.5281/zenodo.24689121"
     description: "Zenodo archival DOI for v1.0.0"
-  - type: doi
-    value: "10.5281/zenodo.24689120"
-    description: "Zenodo concept DOI representing all versions"
 preferred-citation:
   type: report
   title: "WebComfy Mobile: Zero-Leak Ephemeral-Worker Orchestration and Self-Healing Numerical Guards for In-Browser Mobile Diffusion DAGs"
@@ -36,5 +36,5 @@ preferred-citation:
       website: "https://github.com/hobby-programmer-5000"
   year: 2026
   month: 11
-  doi: "10.5281/zenodo.24689121"
-  url: "https://doi.org/10.5281/zenodo.24689121"
+  doi: "10.5281/zenodo.24689120"
+  url: "https://doi.org/10.5281/zenodo.24689120"

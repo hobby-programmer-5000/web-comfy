@@ -1,6 +1,6 @@
 # WebComfy Mobile — 모바일 브라우저 WebGPU DAG 메모리 오케스트레이터 & SLM/Diffusion 최적화 랩
 
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24689121.svg)](https://doi.org/10.5281/zenodo.24689121)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24689120.svg)](https://doi.org/10.5281/zenodo.24689120)
 [![Live Demo](https://img.shields.io/badge/GitHub%20Pages-Live%20Demo-10b981?style=flat-square)](https://hobby-programmer-5000.github.io/web-comfy/)
 [![Code License](https://img.shields.io/badge/Code-Apache%202.0-3b82f6?style=flat-square)](LICENSE)
 [![Third-Party Models](https://img.shields.io/badge/Models-Open%20RAIL%2B%2B%20%2F%20Gemma%20%2F%20MIT-f59e0b?style=flat-square)](THIRD_PARTY_LICENSES.md)
@@ -149,13 +149,13 @@ npm run serve:docs   # docs/ 및 /local-models/ 로컬 미리보기 (http://127.
   month        = nov,
   year         = 2026,
   publisher    = {Zenodo},
-  version      = {v1.0.0},
-  doi          = {10.5281/zenodo.24689121},
-  url          = {https://doi.org/10.5281/zenodo.24689121}
+  version      = {v1.0.1},
+  doi          = {10.5281/zenodo.24689120},
+  url          = {https://doi.org/10.5281/zenodo.24689120}
 }
 ```
 
-- **Zenodo 영구 DOI:** [`10.5281/zenodo.24689121`](https://doi.org/10.5281/zenodo.24689121) (Concept DOI: [`10.5281/zenodo.24689120`](https://doi.org/10.5281/zenodo.24689120))
+- **Zenodo 영구 Concept DOI (항상 최신 릴리즈 연결):** [`10.5281/zenodo.24689120`](https://doi.org/10.5281/zenodo.24689120) (`v1.0.0` 아카이브 DOI: [`10.5281/zenodo.24689121`](https://doi.org/10.5281/zenodo.24689121))
 
 ---
 
