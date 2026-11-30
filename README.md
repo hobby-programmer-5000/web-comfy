@@ -73,7 +73,11 @@
 | **구형 iOS Safari (저램 기기)** | `Queue Prompt` 실행 시 WebContent Jetsam 크래시 | — | iOS 전용 `cooldownMs=250ms` + 8 MB 경량 프록시 보호 패치 적용 |
 
 - **실기기 핵심 발견 ① — "Vocab-Binding Wall" (`maxStorageBufferBindingSize = 128 MB`):** Android `Adreno-7xx`에서 총 Peak가 더 작은 `Gemma 3 270M IT` (`262K` 대형 어휘 임베딩)는 단일 바인딩 상한(`128 MB`)으로 폴백된 반면, 어휘가 `49K`인 **`SmolLM2 360M q4f16`**은 실제 WebGPU 추론(`Peak 413.73 MB` → Policy C 종료 후 **`Residual 0.00 MB`**)을 완주했습니다. 이를 반영해 모바일 기본 SLM을 `SmolLM2-360M-Instruct-ONNX` / `SmolLM2-135M-Instruct-ONNX`로 자동 분기합니다.
-- **실기기 핵심 발견 ② — Adreno Vulkan `subgroups` + `MapAsyncStatus: 4` 대응:** Android Adreno에서 대형 `MatMulNBits` + `subgroups` 조합 시 `OrtRun()` 중 `GPUDevice` 유실(`MapAsyncStatus=4`)이 보고되어, Android/Adreno에서는 `subgroups` 비활성화 + `enableCpuMemArena: false` + 3단계 자동 복구(`WebGPU no-subgroups → WebGPU safe FP32 → WASM recovery`) 파이프라인을 내장했습니다.
+- **실기기 핵심 발견 ② — Android `Adreno-7xx` `MatMulNBits` 조용한 수치 왜곡 + `CLIP BOS` 불변 지문 자동 복구 (512×512 실사 생성 성공!):**
+  - 외부 `GPUDevice` 주입 제거(`WebGPU native`)로 `MapAsyncStatus: 4` 크래시는 해소되었으나, Adreno-7xx Vulkan 드라이버의 4-bit `MatMulNBits` 셰이더에서 **조용한 수치 왜곡**이 발생함을 실측했습니다(특히 CLIP은 마지막 `final_layer_norm`이 망가진 벡터의 `std`를 `≈ 1.0`으로 위장).
+  - 이를 해결하기 위해 모든 프롬프트에서 불변인 **CLIP 첫 토큰(`<|startoftext|>`) 16차원 코사인 지문 검증(`cos ≥ 0.90`)**과 **UNet 디노이즈 분산 검증(`std ∈ [0.1, 3.5]`)**을 도입([`tensorSanity.ts`](src/engine/tensorSanity.ts))하여, 깨진 `MatMulNBits` 스테이지(`CLIP`·`UNet`)만 새 Worker의 정밀 ARM64 SIMD `WASM`으로 자동 복구하고 **FP32 `TAESD` VAE는 Adreno WebGPU 가속을 유지**하도록 구현했습니다.
+  - **Android Chrome 156 (`Adreno-7xx`) 512×512 실사 생성 최종 실측 (GitHub Pages 원클릭 HF 다운로드, 설치 0):** **`Total 28,730.2 ms · Peak GPU 167.37 MB · Residual 0.00 MB · 9 tile(s)`** — 데스크톱 RTX 2070과 동일한 네온 서울 골목 512×512 실사 이미지 온디바이스 생성 검증 완료!
+- **실기기 핵심 발견 ③ — 구형 iOS Safari WebKit Jetsam 경계:** iOS에서는 모든 브라우저가 WebKit 엔진과 엄격한 `WebContent` 프로세스 Jetsam 상한(구형 3–6 GB 기기 ~600–1200 MB)을 공유하므로, `28.75 MB asyncify.wasm` 컴파일 + `432 MB` UNet 외부 가중치 로딩 시 Safari 탭이 OS에 의해 강제 종료됩니다(8 GB+ 최신 iPhone Pro 또는 iOS Safari WebGPU 메모리 한계 상향 필요).
 
 ---
 
