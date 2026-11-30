@@ -1,0 +1,117 @@
+# WebComfy Mobile — 모바일 브라우저 WebGPU DAG 메모리 오케스트레이터 & SLM/Diffusion 최적화 랩
+
+[![Live Demo](https://img.shields.io/badge/GitHub%20Pages-Live%20Demo-10b981?style=flat-square)](https://hobby-programmer-5000.github.io/web-comfy/)
+[![Code License](https://img.shields.io/badge/Code-Apache%202.0-3b82f6?style=flat-square)](LICENSE)
+[![Third-Party Models](https://img.shields.io/badge/Models-Open%20RAIL%2B%2B%20%2F%20Gemma%20%2F%20MIT-f59e0b?style=flat-square)](THIRD_PARTY_LICENSES.md)
+
+**WebComfy Mobile**은 스마트폰 브라우저(**Android Chrome Vulkan** · **iOS Safari 26 Metal**)와 데스크톱 WebGPU에서 ComfyUI 스타일의 이종 멀티스테이지 생성 파이프라인(**SLM → CLIP → 1-Step Diffusion UNet → Tiled VAE / TAESD**)을 **OOM 없이** 실행하기 위한 오픈소스 **WebGPU DAG 메모리 오케스트레이션 프로토타입 및 정량 벤치마크 연구 랩**입니다.
+
+- **웹에서 바로 실행 (GitHub Pages):** <https://hobby-programmer-5000.github.io/web-comfy/>
+- **로컬 실행:** `npm install && npm run build:pages && npm run serve:docs` → `http://127.0.0.1:4174/`
+
+---
+
+## 왜 모바일 브라우저에서 ComfyUI를 돌리기 어려운가?
+
+1. **`onnxruntime-web`의 `session.release()` VRAM 잔류 (`microsoft/onnxruntime#34237`) & 축소 불가 WASM 힙 (`#21673`):** 단일 `GPUDevice` 위에 복수 세션을 올리거나 순차 교체하면 해제된 세션의 GPU 버퍼가 반환되지 않고 선형 누적되며, 확장된 `WebAssembly.Memory` 역시 OS로 반환되지 않습니다.
+2. **모바일 OS 강제 종료 임계치:** iOS Safari의 Jetsam(`ActiveHard 2048 MB (fatal)`)과 Android LMK는 SLM + CLIP + UNet + 비타일 VAE를 동시에 적재하는 즉시 탭을 강제 종료합니다.
+3. **WebGPU 단일 버퍼 및 디스패치 병목:** 모바일 GPU의 `maxBufferSize` 기준선(128–256 MB)과 배치=1에서의 디스패치 오버헤드(`arXiv:2608.08730`) 때문에 청크 스트리밍과 커널 융합이 필수입니다.
+
+---
+
+## 4가지 연구 스튜디오 탭
+
+1. **WebComfy DAG 스튜디오 (`DagStudioTab`):**
+   - 4-노드 순차 파이프라인: **Stage 1 (`Gemma 3 270M IT` / `SmolLM2 360M` / `Qwen3 0.6B` `q4f16` WebGPU SLM)** → **Stage 2 (`OpenCLIP` BPE + `q4f16`)** → **Stage 3 (`SDXS-512-0.9` 1-step Euler `q4f16`)** → **Stage 4 (`AutoencoderTiny` 비타일 vs 9-타일 코사인 페더링 `Tiled VAE`)**
+   - ComfyUI 해시 기반 상위 노드 캐싱(`CACHED`): 시드만 변경 시 SLM+CLIP 스킵, VAE 전환 시 UNet까지 스킵
+   - RLAIF 시각 검수에서 도출한 **초소형 4-bit SLM 반반복 가드레일(`slmGuard.ts` + `no_repeat_ngram_size: 3`)** 탑재
+2. **Policy A / B / C 메모리 실측 벤치마크 (`PolicyBenchmarkTab`):**
+   - `GPUDevice.prototype.createBuffer`/`destroy` 전역 비침습 VRAM 계측 프록시(`vramProxy.ts`)로 실시간 Active/Peak GPU 버퍼 및 `session.release()` 후 잔류 누수량을 측정
+   - **Policy A (Naive Shared Device)** vs **Policy B (Explicit `device.destroy()`)** vs **Policy C (Ephemeral Dedicated Worker + OPFS `FileSystemSyncAccessHandle` + `worker.terminate()`)** 정량 비교 및 JSON 내보내기
+3. **Custom WGSL 커널 랩 (`WgslKernelLabTab`):**
+   - `arXiv:2608.08730` 방식 순차 디스패치 오버헤드 프로파일러(Naive Sync 왜곡 vs 100–1000회 한계 비용 µs/dispatch)
+   - **Unfused (4 dispatches/iter) vs Fused `W4A16 + FP16 LoRA` (2 dispatches/iter, SVDQuant 패턴)** WGSL 커널(모바일 W3C 기준 ≤ 6 storage buffers 준수, `shader-f16` 자동 활성화, CPU 참조값 수치 검증)
+4. **기기 진단 · OPFS 샤드 저장소 (`DeviceOpfsTab`):**
+   - `adapter.limits`·`features`·OPFS `FileSystemSyncAccessHandle` R/W MB/s 측정, 로컬/Hugging Face CORS 스트리밍 임포트 및 `/local-models/` 원클릭 OPFS 로드
+
+---
+
+## 실측 벤치마크 요약 (로컬 PC · NVIDIA RTX 2070 Max-Q · Chrome WebGPU · `onnxruntime-web@1.31.1`)
+
+### 1. DAG 메모리 오케스트레이션 Policy A vs B vs C (OPFS 외부 가중치 실측)
+
+| 워크로드 | Policy A (Naive Shared Device) | Policy B (`device.destroy()`) | **Policy C (Ephemeral Worker + OPFS)** |
+| :--- | :---: | :---: | :---: |
+| **표준 (`1회 × 4 × 32MB = 128MB`)** | Peak `160.58 MB` / **잔류 `128.58 MB`** (`1,416.9 ms`) | Peak `64.00 MB` / 잔류 `0.00 MB` (`1,707.0 ms`) | **Peak `64.00 MB` (-60.1%) / 잔류 `0.00 MB`** (`3,608.8 ms`) |
+| **반복 누수 (`2회 × 4 × 32MB`)** | Peak `288.58 MB` / **잔류 `256.58 MB`** (`3,635.7 ms`) | Peak `64.00 MB` / 잔류 `0.00 MB` (`7,682.2 ms`) | **Peak `64.00 MB` (-77.8%) / 잔류 `0.00 MB`** (`10,279.9 ms`) |
+| **고부하 (`1회 × 4 × 64MB = 256MB`)** | Peak `321.08 MB` / **잔류 `257.08 MB`** (`4,547.8 ms`) | Peak `128.00 MB` / 잔류 `0.00 MB` (`2,879.8 ms`) | **Peak `128.00 MB` (-60.1%) / 잔류 `0.00 MB`** (`4,895.1 ms`) |
+| **대형 샤드 (`1회 × 4 × 128MB = 512MB`)** | Peak `642.08 MB` / **잔류 `514.08 MB`** (`10,809.6 ms`) | — | **Peak `256.00 MB` (-60.1%) / 잔류 `0.00 MB` (`10,659.1 ms`, A보다 150ms 빠름)** |
+
+### 2. 실제 4-신경망 512×512 WebGPU 생성 실측 (`Policy C` · `SDXS-512-0.9 q4f16` + `Gemma 3 270M IT`)
+
+| 스테이지 | 실제 모델 (가중치 크기 · 정합성) | Peak GPU Buffer | 소요 시간 | 종료 후 잔류 VRAM |
+| :--- | :--- | :---: | :---: | :---: |
+| **Node 1 (SLM)** | `onnx-community/gemma-3-270m-it-ONNX` (`q4f16`) | `327.85 MB` | `3,929.9 ms` (웜) | **0.00 MB** |
+| **Node 2 (CLIP)** | `clip_text_encoder.onnx` (`253.14 MB`, `q4f16`, cos `0.9827`) | `328.41 MB` | `1,497–2,252 ms` | **0.00 MB** |
+| **Node 3 (UNet)** | `unet_denoiser.onnx` (`433.09 MB`, `q4f16`, cos `0.999883`) | `776.96 MB` | `3,259–6,070 ms` | **0.00 MB** |
+| **Node 4A (Untiled TAESD)** | `taesd_decoder.onnx` (`4.69 MB`, FP32, 1타일, cos `1.0000`) | `607.06 MB` | `2,127.2 ms` | **0.00 MB** |
+| **Node 4B (9-Tile Tiled VAE)** | `taesd_decoder.onnx` (**9 오버랩 타일 + 코사인 페더링**) | **`167.37 MB` (-72.4%)** | **`1,103–1,466 ms` (1.45× 빠름)** | **0.00 MB** |
+
+- **WGSL 커널 랩 실측:** 순차 디스패치 한계 비용 **`8.0 µs/dispatch`** (Naive Sync `3,401 µs`, `425.1×` 왜곡) · **Fused `W4A16 + LoRA`** (`512×512`, `r=16`, `f16`) Unfused `57.10 ms` → Fused `33.92 ms` (**`1.68×` 가속**, 디스패치 `48 → 24`, 압축비 `3.20×`, CPU 수치 검증 **PASS**).
+- **OPFS `FileSystemSyncAccessHandle` 속도:** 쓰기 **`416.7 MB/s`** · 읽기 **`1,764.1 MB/s`**.
+
+---
+
+## 모델 변환 (로컬 또는 Google Colab)
+
+저장소에는 서드파티 대형 모델 가중치를 포함하지 않습니다. [`colab/WebComfy_Colab_Export.ipynb`](colab/WebComfy_Colab_Export.ipynb) 또는 로컬 CLI로 `SDXS-512-0.9` + `AutoencoderTiny` ONNX 번들을 추출할 수 있습니다.
+
+```bash
+# uv + Python 3.12 격리 환경 예시
+uv venv --python 3.12 .venv-export
+uv pip install --python .venv-export/Scripts/python.exe --index-url https://download.pytorch.org/whl/cpu torch
+uv pip install --python .venv-export/Scripts/python.exe diffusers transformers accelerate safetensors onnx onnxruntime onnxconverter-common onnxscript huggingface_hub pillow
+.venv-export/Scripts/python.exe colab/export_webcomfy_models.py --backbone sdxs-512-0.9 --out-dir webcomfy_export --device cpu
+```
+
+생성된 `webcomfy_export/` 파일들은 `npm run serve:docs` 실행 시 `/local-models/`로 자동 마운트되어 **Tab 4의 원클릭 OPFS 로드** 버튼으로 즉시 불러올 수 있습니다.
+
+---
+
+## 로컬 실행 및 빌드
+
+```bash
+npm install
+npm test             # Vitest 단위 테스트 (5개 스위트 / 17개 테스트)
+npm run dev          # 개발 서버 (http://localhost:5174)
+npm run build:pages  # docs/ GitHub Pages 정적 배포 번들 갱신
+npm run serve:docs   # docs/ 및 /local-models/ 로컬 미리보기 (http://127.0.0.1:4174)
+```
+
+---
+
+## Contributors (역할 분담)
+
+| Contributor | 역할 | 주요 담당 영역 |
+| :--- | :--- | :--- |
+| **[@hobby-programmer-5000](https://github.com/hobby-programmer-5000)** | Creator · Research & QA Lead | 모바일 브라우저 WebGPU ComfyUI/SLM 최적화 연구 방향 기획, 로컬 GPU 및 Android/iPhone 실기기 검증 환경 제공, 실험 우선순위 결정, 공개 저장소 및 GitHub Pages 운영 |
+| **[@antigravity-bot](https://github.com/antigravity-bot)** (Antigravity) | AI Research & Engineering Partner | 3트랙 심층 문헌·생태계 리서치, 전역 WebGPU VRAM 계측 프록시·OPFS 청크 스트리머·Policy A/B/C DAG 엔진·WGSL 커널 랩 구현, `SDXS-512-0.9` `MatMulNBits q4f16` 변환 파이프라인 및 RLAIF 시각 검수·SLM 가드레일 개발, 단위 테스트 및 브라우저 E2E 검증 |
+
+---
+
+## 참고 문헌 및 출처
+
+- Maczan (2026). *Characterizing / Measuring and Reducing WebGPU Dispatch Overhead for LLM Inference* (`arXiv:2604.02344`, `arXiv:2608.08730`).
+- Ruan et al. (2024). *WebLLM: A High-Performance In-Browser LLM Inference Engine* (`arXiv:2412.15803`).
+- Levine et al. (2026). *Llamas on the Web (LlamaWeb): Memory-Efficient, Performance-Portable, and Multi-Precision LLM Inference with WebGPU* (`arXiv:2605.20706`).
+- Song et al. (2024). *SDXS: Real-Time One-Step Latent Diffusion Models with Image Conditions* (`arXiv:2403.16627`).
+- Yang et al. (ICLR 2025 Spotlight). *SVDQuant: Absorbing Outliers by Low-Rank Components for 4-Bit Diffusion Models*.
+- Zhao et al. (ECCV 2024). *MixDQ: Memory-Efficient Few-Step Text-to-Image Diffusion Models with Metric-Decoupled Mixed Precision Quantization*.
+- ONNX Runtime WebGPU EP Memory Reclamation Issues: `microsoft/onnxruntime` `#34237`, `#21673`, `#33751`.
+
+---
+
+## 라이선스
+
+- **소스 코드 (`src/`, `scripts/`, `colab/`):** [Apache License 2.0](LICENSE)
+- **서드파티 모델 및 런타임 라이선스 고지:** [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md)

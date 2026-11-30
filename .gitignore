@@ -1,0 +1,11 @@
+node_modules/
+dist/
+docs/
+public/ort/
+.venv-export/
+webcomfy_export/
+__pycache__/
+*.pyc
+*.tsbuildinfo
+*.local
+.DS_Store

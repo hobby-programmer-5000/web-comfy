@@ -1,0 +1,72 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+
+const distDir = path.resolve(process.cwd(), process.argv[2] || 'docs');
+const localModelsDir = path.resolve(process.cwd(), 'webcomfy_export');
+const port = Number(process.env.PORT || 4174);
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.wasm': 'application/wasm',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.onnx': 'application/octet-stream',
+  '.data': 'application/octet-stream',
+  '.bin': 'application/octet-stream',
+};
+
+const server = http.createServer((req, res) => {
+  const reqUrl = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`);
+  let relPath = decodeURIComponent(reqUrl.pathname);
+  if (relPath === '/') relPath = '/index.html';
+
+  let filePath;
+  if (relPath.startsWith('/local-models/')) {
+    const sub = relPath.slice('/local-models/'.length);
+    filePath = path.resolve(localModelsDir, sub);
+    if (!filePath.startsWith(localModelsDir) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Local model file not found');
+      return;
+    }
+  } else {
+    filePath = path.resolve(distDir, `.${relPath}`);
+    if (!filePath.startsWith(distDir) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Not Found');
+      return;
+    }
+  }
+
+  const stat = fs.statSync(filePath);
+  const ext = path.extname(filePath).toLowerCase();
+  res.writeHead(200, {
+    'Content-Type': MIME[ext] || 'application/octet-stream',
+    'Content-Length': stat.size,
+    'Cross-Origin-Opener-Policy': 'same-origin',
+    'Cross-Origin-Embedder-Policy': 'credentialless',
+    'Cache-Control': ext === '.html' || ext === '.json' ? 'no-cache' : 'public, max-age=3600',
+  });
+  fs.createReadStream(filePath).pipe(res);
+});
+
+server.listen(port, '0.0.0.0', () => {
+  console.log(`\nWebComfy Mobile static preview serving: ${distDir}`);
+  console.log(`  Local:   http://127.0.0.1:${port}/`);
+  const nets = os.networkInterfaces();
+  for (const list of Object.values(nets)) {
+    for (const addr of list || []) {
+      if (addr.family === 'IPv4' && !addr.internal) {
+        console.log(`  LAN:     http://${addr.address}:${port}/ (Note: WebGPU on remote LAN phones requires HTTPS or chrome://flags/#unsafely-treat-insecure-origin-as-secure)`);
+      }
+    }
+  }
+  console.log('');
+});
