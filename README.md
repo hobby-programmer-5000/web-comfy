@@ -115,6 +115,8 @@ npm run build:pages  # docs/ GitHub Pages 정적 배포 번들 갱신
 npm run serve:docs   # docs/ 및 /local-models/ 로컬 미리보기 (http://127.0.0.1:4174)
 ```
 
+`dev`, `preview`, `serve:docs`는 기본으로 이 PC(127.0.0.1)에서만 열린다. 같은 Wi-Fi의 휴대폰에서 접속해 시험하려면 환경변수 `HOST=0.0.0.0`을 주고 실행한다(PowerShell: `$env:HOST='0.0.0.0'; npm run serve:docs`).
+
 ---
 
 ## Contributors (역할 분담)

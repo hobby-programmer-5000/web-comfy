@@ -5,6 +5,7 @@ Uses ONLY empirically measured data from local PC (RTX 2070 Max-Q) and real Andr
 """
 
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -18,9 +19,9 @@ ROOT = Path(__file__).resolve().parents[1]
 FIG_DIR = ROOT / "paper" / "figures"
 FIG_DIR.mkdir(parents=True, exist_ok=True)
 
-ARTIFACT_DIR = Path(
-    r"C:\Users\ckstn\.gemini\antigravity\brain\7588311a-d63b-4e25-8209-07108ebd4e1b"
-)
+# Folder holding the captured inputs (.user_uploaded/, browser_evidence/) and a second copy
+# of the figures. Set WEBCOMFY_ARTIFACT_DIR to the folder that has the captures.
+ARTIFACT_DIR = Path(os.environ.get("WEBCOMFY_ARTIFACT_DIR") or ROOT / "paper" / "artifacts")
 ARTIFACT_FIG_DIR = ARTIFACT_DIR / "paper_figures"
 ARTIFACT_FIG_DIR.mkdir(parents=True, exist_ok=True)
 UPLOADED_DIR = ARTIFACT_DIR / ".user_uploaded"

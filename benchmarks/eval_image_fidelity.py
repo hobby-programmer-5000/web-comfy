@@ -23,9 +23,9 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 EXPORT_DIR = ROOT / "webcomfy_export"
 OUT_JSON = ROOT / "benchmarks" / "paper_quantitative_metrics.json"
-GALLERY_DIR = Path(
-    r"C:\Users\ckstn\.gemini\antigravity\brain\7588311a-d63b-4e25-8209-07108ebd4e1b\rlaif_gallery"
-)
+# Saved WebGPU outputs for the WebGPU-vs-CPU comparison (skipped for files that are missing).
+# Set WEBCOMFY_GALLERY_DIR to point at another folder.
+GALLERY_DIR = Path(os.environ.get("WEBCOMFY_GALLERY_DIR") or ROOT / "benchmarks" / "rlaif_gallery")
 
 BOS_REF_16 = np.array(
     [

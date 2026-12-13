@@ -9,3 +9,5 @@ __pycache__/
 *.tsbuildinfo
 *.local
 .DS_Store
+paper/.build/
+paper/artifacts/

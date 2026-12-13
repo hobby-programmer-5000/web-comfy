@@ -4,6 +4,7 @@ from the verified, anti-slop-audited WebComfy Mobile manuscript using local Chro
 plus package an Overleaf-ready LaTeX bundle (paper/webcomfy_overleaf_bundle.zip).
 """
 
+import os
 import subprocess
 import zipfile
 from pathlib import Path
@@ -11,9 +12,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PAPER_DIR = ROOT / "paper"
 FIG_DIR = PAPER_DIR / "figures"
-SCRATCH_HTML = Path(
-    r"C:\Users\ckstn\.gemini\antigravity\brain\7588311a-d63b-4e25-8209-07108ebd4e1b\scratch\webcomfy_preprint.html"
-)
+# Intermediate HTML handed to Chrome. Set WEBCOMFY_SCRATCH_DIR to put it somewhere else.
+SCRATCH_HTML = Path(os.environ.get("WEBCOMFY_SCRATCH_DIR") or PAPER_DIR / ".build") / "webcomfy_preprint.html"
 SCRATCH_HTML.parent.mkdir(parents=True, exist_ok=True)
 OUT_PDF = PAPER_DIR / "webcomfy_paper.pdf"
 OUT_ZIP = PAPER_DIR / "webcomfy_overleaf_bundle.zip"
